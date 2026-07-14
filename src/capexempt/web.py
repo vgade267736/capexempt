@@ -17,6 +17,10 @@ from .db import Application, Employer, Job, init_db, session
 app = FastAPI(title="capexempt")
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 
+from .api import router as api_router  # noqa: E402
+
+app.include_router(api_router)
+
 
 @app.on_event("startup")
 def _startup():

@@ -45,5 +45,19 @@ services:
       - ./out:/app/out
     command: ["uvicorn", "capexempt.web:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
 
+  dashboard:
+    build: ./web
+    depends_on:
+      - web
+    environment:
+      API_URL: http://web:8000     # server-side proxy target for /api and /resume
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./web:/app
+      - /app/node_modules          # keep the image's installed deps
+      - /app/.next
+    command: ["npm", "run", "dev"]
+
 volumes:
   pgdata:
