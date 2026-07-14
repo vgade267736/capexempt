@@ -31,20 +31,31 @@ Two sources are layered:
   know: known ATS endpoints, and the `citizenship_risk` flag for labs like Sandia and
   Lincoln Lab, where cap-exempt status is irrelevant because the work needs a clearance.
 
-**Jobs come from ATS APIs, not scraping.** Universities overwhelmingly run Workday, which
-backs every careers site with a stable JSON API. Greenhouse and Lever (used by the research
-nonprofits) publish documented public job-board APIs. No headless browser anywhere.
+**Jobs come from ATS APIs, not scraping.** These employers don't have a "company website"
+application separate from their ATS — `jobs.yale.edu` *is* Workday with a Yale header, and the
+apply URL we capture is the real one a human would reach. So the coverage question isn't
+"ATS vs. own site", it's *which ATS*. Fingerprinting the top ~150 sponsors turned up a long
+tail: Workday dominates (~94), then iCIMS, Oracle, Taleo, SuccessFactors, Cornerstone,
+SmartRecruiters, Phenom, PeopleAdmin, Avature, BrassRing. Connectors exist today for Workday,
+SmartRecruiters, Greenhouse and Lever; the rest are detected and queued.
 
-Discovery exploits a quirk: the Workday API distinguishes its failure modes — `422` means the
-tenant isn't on this shard, `404` means the tenant exists but the site slug is wrong. So we
-locate an employer's shard with one cheap probe, then brute-force site slugs against a tenant
-already known to be live, instead of searching the whole host × site grid.
+**`capex detect` fingerprints the ATS by watching a real browser** (Chromium via Playwright).
+Careers pages are JS-rendered shells with no fingerprint in their HTML, so we load the page,
+follow it into the job search, and read the platform off the network traffic and links — a
+Workday SPA can't render without calling `/wday/cxs/{tenant}/{site}/jobs`, which hands us the
+exact tenant and slug instead of us guessing them. This is also how we learned Broad runs
+Avature and Harvard runs SmartRecruiters, not the Workday the seed file assumed.
+
+For Workday specifically, `capex discover` also exploits a quirk of the API's failure modes:
+`422` means the tenant isn't on this shard, `404` means the tenant exists but the site slug is
+wrong. So we locate an employer's shard with one cheap probe, then brute-force site slugs
+against a tenant already known to be live, instead of searching the whole host × site grid.
 
 Every resolved endpoint is then **identity-checked**. A live job board is not the same thing
 as *this employer's* job board: an early version derived the tenant `ms` from "Michigan State
 University", and `ms` turned out to be a live Workday tenant belonging to a wealth-management
 firm — so Michigan State, Mississippi State and Montana State all silently resolved to a
-stranger's postings. Endpoints must now prove they belong to the employer before we trust them.
+stranger's postings. Endpoints must prove they belong to the employer before we trust them.
 
 ## Status
 

@@ -21,7 +21,7 @@ from pathlib import Path
 import httpx
 import yaml
 
-from .connectors.workday import find_host, find_site, probe, validate
+from .connectors.workday import HOSTS, find_host, find_site, probe, validate
 from .db import Employer, session
 
 SEED = Path(__file__).resolve().parents[2] / "data" / "employers.yaml"
@@ -63,6 +63,10 @@ def load_seed(path: Path = SEED) -> tuple[int, int]:
             emp.citizenship_risk = e.get("citizenship_risk", False)
             if e.get("notes"):
                 emp.notes = e["notes"]
+            # The fingerprinter keys off domain; without it a seed-only employer
+            # can never be detected, only guessed at.
+            if e.get("domain") and not emp.domain:
+                emp.domain = e["domain"]
 
             ats = e.get("ats") or {}
             # Never clobber an endpoint we've already verified against the live API.
@@ -87,7 +91,10 @@ def tenant_guesses(emp: Employer) -> list[str]:
     resolved to the same stranger's job board. A short guessed tenant will
     eventually collide with someone; the domain won't.
     """
-    out: list[str] = [c["tenant"] for c in (emp.ats_config or {}).get("candidates", [])]
+    cfg = emp.ats_config or {}
+    out: list[str] = [c["tenant"] for c in cfg.get("candidates", [])]
+    if cfg.get("tenant"):  # observed by the ATS fingerprinter — trust it first
+        out.insert(0, cfg["tenant"])
 
     if emp.domain:
         parts = emp.domain.lower().replace("www.", "").split(".")
@@ -133,17 +140,61 @@ def _resolve_one(task: dict) -> dict:
     """Network-only half of discovery, safe to run on a worker thread."""
     with httpx.Client(follow_redirects=True) as client:
         cfg = task["ats_config"] or {}
-        # Cheap re-check of an endpoint we've already verified.
+        # Re-check an endpoint we already have. A config from the fingerprinter
+        # has no host, and still has to pass the same identity check as a guess —
+        # detection can latch onto a stray link (Triad -> tenant "chess").
         if cfg.get("tenant") and cfg.get("site"):
-            total = probe(cfg["tenant"], cfg["site"], cfg.get("host", "wd1"), client)
-            if total is not None:
-                return {**task, "config": cfg, "total": total}
+            for host in ([cfg["host"]] if cfg.get("host") else HOSTS):
+                total = probe(cfg["tenant"], cfg["site"], host, client)
+                if total is None:
+                    continue
+                if not validate(cfg["tenant"], cfg["site"], host, task["name"], client):
+                    break  # live board, wrong employer
+                return {**task, "config": {**cfg, "host": host}, "total": total}
 
         hit = _resolve(task["tenants"], task["name"], client)
         if hit:
             config, total = hit
             return {**task, "config": config, "total": total}
     return {**task, "config": None, "total": None}
+
+
+def verify_connectors(only: str | None = None) -> list[tuple[str, str, int | str]]:
+    """Verify non-Workday employers by actually calling their connector.
+
+    `discover` only ever marks Workday endpoints verified, so employers on any
+    other platform — including the Greenhouse boards in the seed file — were
+    silently never crawled. Anything we have a connector for gets checked here:
+    if a real fetch returns postings, it's live.
+    """
+    from . import connectors
+
+    results: list[tuple[str, str, int | str]] = []
+    with session() as s:
+        q = s.query(Employer).filter(
+            Employer.ats.isnot(None), Employer.ats != "workday", Employer.ats_config != {}
+        )
+        if only:
+            q = q.filter(Employer.slug == only)
+
+        for emp in q.all():
+            conn = connectors.get(emp.ats)
+            if conn is None:
+                continue  # platform detected, but no connector written yet
+            try:
+                jobs = conn.fetch(emp.ats_config, limit=1)
+            except Exception as exc:
+                emp.ats_verified_at = None
+                results.append((emp.slug, emp.ats, f"error: {str(exc)[:40]}"))
+                continue
+            if jobs:
+                emp.ats_verified_at = dt.datetime.now(dt.timezone.utc)
+                results.append((emp.slug, emp.ats, len(jobs)))
+            else:
+                emp.ats_verified_at = None
+                results.append((emp.slug, emp.ats, "no postings"))
+        s.commit()
+    return results
 
 
 def discover(

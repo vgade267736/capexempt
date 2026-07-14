@@ -4,7 +4,7 @@ import typer
 from rich.console import Console
 from rich.table import Table
 
-from . import ellis
+from . import atsdetect, ellis
 from . import ingest as ingest_mod
 from . import registry
 from .db import Employer, Job, init_db, session
@@ -54,6 +54,43 @@ def discover(
         table.add_row(slug, endpoint, str(total))
     console.print(table)
     console.print(f"[green]{len(verified)}[/] employers with a live Workday endpoint.")
+
+
+@app.command()
+def detect(
+    top: int = typer.Option(100, help="Fingerprint the N biggest sponsors we can't crawl yet"),
+    only: str = typer.Option(None, help="Limit to one employer slug"),
+    workers: int = typer.Option(4),
+):
+    """Detect each employer's real ATS by watching a browser load its careers page."""
+    init_db()
+    console.print(f"Fingerprinting ATS platforms (Chromium, {workers} workers)...")
+    results = atsdetect.detect_all(top=top, workers=workers, only=only)
+
+    found = [r for r in results if r["ats"]]
+    table = Table("employer", "ats", "config")
+    for r in sorted(found, key=lambda r: r["ats"]):
+        table.add_row(r["slug"][:34], r["ats"], str(r["config"])[:52])
+    console.print(table)
+
+    by_ats: dict[str, int] = {}
+    for r in found:
+        by_ats[r["ats"]] = by_ats.get(r["ats"], 0) + 1
+    console.print(f"[green]{len(found)}/{len(results)}[/] detected: " +
+                  ", ".join(f"{k}={v}" for k, v in sorted(by_ats.items(), key=lambda x: -x[1])))
+
+
+@app.command()
+def verify(only: str = typer.Option(None, help="Limit to one employer slug")):
+    """Verify non-Workday employers by calling their connector for real."""
+    init_db()
+    rows = registry.verify_connectors(only=only)
+    table = Table("employer", "ats", "result")
+    for slug, ats, res in rows:
+        table.add_row(slug[:36], ats, str(res))
+    console.print(table)
+    live = sum(1 for _, _, r in rows if isinstance(r, int))
+    console.print(f"[green]{live}/{len(rows)}[/] non-Workday employers now crawlable.")
 
 
 @app.command()

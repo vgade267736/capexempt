@@ -295,6 +295,7 @@ employers:
   # richest source of data science / HPC roles, and reliably cap-exempt because
   # of the university affiliation.
   - slug: mgb
+    domain: massgeneralbrigham.org
     name: Mass General Brigham
     state: MA
     category: affiliated_nonprofit
@@ -302,6 +303,7 @@ employers:
     notes: Harvard Medical School affiliate
     ats: {type: workday, candidates: [{tenant: partners, site: Professional, host: wd1}, {tenant: massgeneralbrigham, site: Careers, host: wd1}]}
   - slug: danafarber
+    domain: dana-farber.org
     name: Dana-Farber Cancer Institute
     state: MA
     category: affiliated_nonprofit
@@ -309,6 +311,7 @@ employers:
     notes: Harvard Medical School affiliate
     ats: {type: workday, candidates: [{tenant: dfci, site: Careers, host: wd1}]}
   - slug: bostonchildrens
+    domain: childrenshospital.org
     name: Boston Children's Hospital
     state: MA
     category: affiliated_nonprofit
@@ -316,6 +319,7 @@ employers:
     notes: Harvard Medical School affiliate
     ats: {type: workday, candidates: [{tenant: bch, site: Careers, host: wd1}]}
   - slug: mskcc
+    domain: mskcc.org
     name: Memorial Sloan Kettering Cancer Center
     state: NY
     category: affiliated_nonprofit
@@ -323,6 +327,7 @@ employers:
     notes: Affiliated with Cornell (Weill) — strong computational biology / DS org
     ats: {type: workday, candidates: [{tenant: mskcc, site: MSK_External_Careers, host: wd1}]}
   - slug: fredhutch
+    domain: fredhutch.org
     name: Fred Hutchinson Cancer Center
     state: WA
     category: affiliated_nonprofit
@@ -330,6 +335,7 @@ employers:
     notes: UW affiliate
     ats: {type: workday, candidates: [{tenant: fredhutch, site: Fred_Hutch_Careers, host: wd5}]}
   - slug: stjude
+    domain: stjude.org
     name: St. Jude Children's Research Hospital
     state: TN
     category: nonprofit_research
@@ -337,12 +343,14 @@ employers:
     notes: Large HPC + computational biology org
     ats: {type: workday, candidates: [{tenant: stjude, site: SJCRH_External, host: wd1}]}
   - slug: clevelandclinic
+    domain: clevelandclinic.org
     name: Cleveland Clinic
     state: OH
     category: affiliated_nonprofit
     confidence: 0.85
     ats: {type: workday, candidates: [{tenant: ccf, site: Careers, host: wd1}]}
   - slug: mayo
+    domain: mayoclinic.org
     name: Mayo Clinic
     state: MN
     category: affiliated_nonprofit
@@ -350,6 +358,7 @@ employers:
     notes: Operates Mayo Clinic College of Medicine and Science
     ats: {type: custom, notes: "jobs.mayoclinic.org"}
   - slug: jhuapl
+    domain: jhuapl.edu
     name: Johns Hopkins University Applied Physics Laboratory
     state: MD
     category: affiliated_nonprofit
@@ -358,6 +367,7 @@ employers:
     notes: JHU-affiliated UARC; most roles require clearance
     ats: {type: workday, candidates: [{tenant: jhuapl, site: Careers, host: wd1}]}
   - slug: lincolnlab
+    domain: ll.mit.edu
     name: MIT Lincoln Laboratory
     state: MA
     category: affiliated_nonprofit
@@ -366,6 +376,7 @@ employers:
     notes: MIT-operated FFRDC; most roles require clearance
     ats: {type: custom, notes: "ll.mit.edu/careers"}
   - slug: sei
+    domain: sei.cmu.edu
     name: Carnegie Mellon Software Engineering Institute
     state: PA
     category: affiliated_nonprofit
@@ -376,6 +387,7 @@ employers:
 
   # ---------------------------------------------------- nonprofit_research (c)
   - slug: broad
+    domain: broadinstitute.org
     name: Broad Institute of MIT and Harvard
     state: MA
     category: nonprofit_research
@@ -383,32 +395,34 @@ employers:
     notes: Major computational genomics / data engineering employer
     ats: {type: workday, candidates: [{tenant: broadinstitute, site: Broad_Institute, host: wd1}]}
   - slug: allen
+    domain: alleninstitute.org
     name: Allen Institute
     state: WA
     category: nonprofit_research
     confidence: 0.9
     notes: Neuroscience + AI (AI2 is separate)
-    ats: {type: greenhouse, board: alleninstitute}
   - slug: ai2
+    domain: allenai.org
     name: Allen Institute for AI (AI2)
     state: WA
     category: nonprofit_research
     confidence: 0.9
-    ats: {type: greenhouse, board: alleninstituteforartificialintelligence}
   - slug: flatiron
+    domain: simonsfoundation.org
     name: Flatiron Institute (Simons Foundation)
     state: NY
     category: nonprofit_research
     confidence: 0.9
     notes: Computational science; runs its own large HPC clusters
-    ats: {type: greenhouse, board: simonsfoundation}
   - slug: hhmi
+    domain: hhmi.org
     name: Howard Hughes Medical Institute
     state: MD
     category: nonprofit_research
     confidence: 0.9
     ats: {type: workday, candidates: [{tenant: hhmi, site: Careers, host: wd1}]}
   - slug: jax
+    domain: jax.org
     name: The Jackson Laboratory
     state: ME
     category: nonprofit_research
@@ -416,31 +430,37 @@ employers:
     notes: Computational genomics + HPC
     ats: {type: workday, candidates: [{tenant: jax, site: Careers, host: wd5}]}
   - slug: salk
+    domain: salk.edu
     name: Salk Institute for Biological Studies
     state: CA
     category: nonprofit_research
     confidence: 0.9
   - slug: cshl
+    domain: cshl.edu
     name: Cold Spring Harbor Laboratory
     state: NY
     category: nonprofit_research
     confidence: 0.9
   - slug: scripps
+    domain: scripps.edu
     name: Scripps Research
     state: CA
     category: nonprofit_research
     confidence: 0.9
   - slug: ias
+    domain: ias.edu
     name: Institute for Advanced Study
     state: NJ
     category: nonprofit_research
     confidence: 0.9
   - slug: sfi
+    domain: santafe.edu
     name: Santa Fe Institute
     state: NM
     category: nonprofit_research
     confidence: 0.85
   - slug: mitre
+    domain: mitre.org
     name: MITRE Corporation
     state: VA
     category: nonprofit_research
@@ -449,54 +469,63 @@ employers:
     notes: Nonprofit operating multiple FFRDCs; most roles need clearance
     ats: {type: workday, candidates: [{tenant: mitre, site: MITRE, host: wd5}]}
   - slug: rand
+    domain: rand.org
     name: RAND Corporation
     state: CA
     category: nonprofit_research
     confidence: 0.85
     ats: {type: workday, candidates: [{tenant: rand, site: External, host: wd1}]}
   - slug: sri
+    domain: sri.com
     name: SRI International
     state: CA
     category: nonprofit_research
     confidence: 0.8
     ats: {type: workday, candidates: [{tenant: sri, site: SRI_Careers, host: wd5}]}
   - slug: battelle
+    domain: battelle.org
     name: Battelle Memorial Institute
     state: OH
     category: nonprofit_research
     confidence: 0.8
     citizenship_risk: true
   - slug: draper
+    domain: draper.com
     name: Draper Laboratory
     state: MA
     category: nonprofit_research
     confidence: 0.8
     citizenship_risk: true
   - slug: ida
+    domain: ida.org
     name: Institute for Defense Analyses
     state: VA
     category: nonprofit_research
     confidence: 0.75
     citizenship_risk: true
   - slug: aerospace
+    domain: aero.org
     name: The Aerospace Corporation
     state: CA
     category: nonprofit_research
     confidence: 0.8
     citizenship_risk: true
   - slug: stsci
+    domain: stsci.edu
     name: Space Telescope Science Institute
     state: MD
     category: nonprofit_research
     confidence: 0.85
     notes: Operated by AURA; heavy Python / data pipeline work
   - slug: ucar
+    domain: ucar.edu
     name: UCAR / NCAR
     state: CO
     category: nonprofit_research
     confidence: 0.85
     notes: Atmospheric science; major HPC (Derecho supercomputer)
   - slug: nrao
+    domain: nrao.edu
     name: National Radio Astronomy Observatory
     state: VA
     category: nonprofit_research
@@ -509,6 +538,7 @@ employers:
   # divisions generally do NOT require clearance — the citizenship_risk flag is
   # set only where most postings do.
   - slug: lbnl
+    domain: lbl.gov
     name: Lawrence Berkeley National Laboratory
     state: CA
     category: gov_research
@@ -516,6 +546,7 @@ employers:
     notes: Operated by UC Berkeley; NERSC supercomputing — strong HPC hiring, open science
     ats: {type: workday, candidates: [{tenant: lbl, site: Berkeley_Lab, host: wd1}]}
   - slug: ornl
+    domain: ornl.gov
     name: Oak Ridge National Laboratory
     state: TN
     category: gov_research
@@ -523,6 +554,7 @@ employers:
     notes: Operated by UT-Battelle; Frontier exascale system
     ats: {type: custom, notes: "jobs.ornl.gov"}
   - slug: anl
+    domain: anl.gov
     name: Argonne National Laboratory
     state: IL
     category: gov_research
@@ -530,35 +562,41 @@ employers:
     notes: Operated by UChicago; Aurora exascale system
     ats: {type: custom, notes: "argonne.taleo.net"}
   - slug: bnl
+    domain: bnl.gov
     name: Brookhaven National Laboratory
     state: NY
     category: gov_research
     confidence: 0.88
     notes: Operated by Battelle + Stony Brook
   - slug: pnnl
+    domain: pnnl.gov
     name: Pacific Northwest National Laboratory
     state: WA
     category: gov_research
     confidence: 0.85
     notes: Operated by Battelle
   - slug: nrel
+    domain: nrel.gov
     name: National Renewable Energy Laboratory
     state: CO
     category: gov_research
     confidence: 0.85
     notes: Operated by Alliance for Sustainable Energy
   - slug: slac
+    domain: slac.stanford.edu
     name: SLAC National Accelerator Laboratory
     state: CA
     category: gov_research
     confidence: 0.9
     notes: Operated by Stanford; hires through the Stanford Workday tenant
   - slug: fermilab
+    domain: fnal.gov
     name: Fermi National Accelerator Laboratory
     state: IL
     category: gov_research
     confidence: 0.88
   - slug: llnl
+    domain: llnl.gov
     name: Lawrence Livermore National Laboratory
     state: CA
     category: gov_research
@@ -566,29 +604,34 @@ employers:
     citizenship_risk: true
     notes: El Capitan exascale system, but heavily cleared work
   - slug: lanl
+    domain: lanl.gov
     name: Los Alamos National Laboratory
     state: NM
     category: gov_research
     confidence: 0.8
     citizenship_risk: true
   - slug: sandia
+    domain: sandia.gov
     name: Sandia National Laboratories
     state: NM
     category: gov_research
     confidence: 0.75
     citizenship_risk: true
   - slug: inl
+    domain: inl.gov
     name: Idaho National Laboratory
     state: ID
     category: gov_research
     confidence: 0.8
     citizenship_risk: true
   - slug: jlab
+    domain: jlab.org
     name: Thomas Jefferson National Accelerator Facility
     state: VA
     category: gov_research
     confidence: 0.85
   - slug: jpl
+    domain: jpl.nasa.gov
     name: NASA Jet Propulsion Laboratory
     state: CA
     category: gov_research

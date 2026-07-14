@@ -1,9 +1,16 @@
 from .base import Connector, RawJob, html_to_text
 from .greenhouse import GreenhouseConnector, LeverConnector
+from .smartrecruiters import SmartRecruitersConnector
 from .workday import WorkdayConnector
 
 REGISTRY: dict[str, Connector] = {
-    c.name: c() for c in (WorkdayConnector, GreenhouseConnector, LeverConnector)
+    c.name: c()
+    for c in (
+        WorkdayConnector,
+        GreenhouseConnector,
+        LeverConnector,
+        SmartRecruitersConnector,
+    )
 }
 
 
