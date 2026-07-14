@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}capexempt{% endblock %}</title>
+  <style>
+    :root {
+      --bg: #fbfbfa; --panel: #fff; --ink: #1a1a19; --muted: #6b6b68;
+      --line: #e6e5e2; --accent: #2f6f4f; --accent-soft: #eaf3ee;
+      --warn: #9a5b12; --warn-soft: #fdf3e6; --danger: #a33; --radius: 10px;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #16171a; --panel: #1e1f23; --ink: #ececeb; --muted: #9a9a97;
+        --line: #2e3036; --accent: #6cc39a; --accent-soft: #1e2f27;
+        --warn: #e0a25c; --warn-soft: #2e2618; --danger: #e07a7a;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; background: var(--bg); color: var(--ink);
+      font: 15px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    a { color: inherit; }
+    header {
+      display: flex; align-items: baseline; gap: 22px; padding: 16px 28px;
+      border-bottom: 1px solid var(--line); background: var(--panel);
+      position: sticky; top: 0; z-index: 10;
+    }
+    header .brand { font-weight: 650; letter-spacing: -0.01em; }
+    header nav a { margin-right: 16px; text-decoration: none; color: var(--muted); font-size: 14px; }
+    header nav a:hover, header nav a.on { color: var(--ink); }
+    main { max-width: 1080px; margin: 0 auto; padding: 26px 28px 60px; }
+    h1 { font-size: 20px; margin: 0 0 4px; letter-spacing: -0.01em; }
+    .sub { color: var(--muted); font-size: 13px; margin-bottom: 20px; }
+    .panel {
+      background: var(--panel); border: 1px solid var(--line);
+      border-radius: var(--radius); padding: 14px 16px; margin-bottom: 18px;
+    }
+    form.filters { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+    input[type=text], input[type=number], select {
+      background: var(--bg); color: var(--ink); border: 1px solid var(--line);
+      border-radius: 7px; padding: 7px 10px; font-size: 14px; font-family: inherit;
+    }
+    label.check { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+    button {
+      background: var(--accent); color: #fff; border: 0; border-radius: 7px;
+      padding: 8px 14px; font-size: 14px; font-weight: 550; cursor: pointer;
+      font-family: inherit;
+    }
+    button.ghost { background: transparent; color: var(--muted); border: 1px solid var(--line); }
+    .job {
+      display: flex; gap: 14px; align-items: flex-start; padding: 13px 16px;
+      border: 1px solid var(--line); border-radius: var(--radius);
+      background: var(--panel); margin-bottom: 8px; text-decoration: none;
+    }
+    .job:hover { border-color: var(--accent); }
+    .score {
+      flex: none; width: 42px; height: 42px; border-radius: 8px;
+      background: var(--accent-soft); color: var(--accent);
+      display: grid; place-items: center; font-weight: 650; font-size: 13px;
+    }
+    .job .body { flex: 1; min-width: 0; }
+    .job .t { font-weight: 550; margin-bottom: 2px; }
+    .job .m { color: var(--muted); font-size: 13px; }
+    .tag {
+      display: inline-block; font-size: 11px; padding: 2px 7px; border-radius: 20px;
+      border: 1px solid var(--line); color: var(--muted); margin-left: 6px;
+      vertical-align: middle;
+    }
+    .tag.ok { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
+    .tag.warn { background: var(--warn-soft); color: var(--warn); border-color: transparent; }
+    .statbar { display: flex; gap: 26px; font-size: 13px; color: var(--muted); margin-bottom: 18px; }
+    .statbar b { color: var(--ink); font-weight: 600; }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--line); }
+    th { color: var(--muted); font-weight: 550; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+    .desc { white-space: pre-wrap; font-size: 14px; line-height: 1.6; color: var(--ink); }
+    .empty { color: var(--muted); text-align: center; padding: 40px; }
+    ul.ev { margin: 6px 0 0; padding-left: 18px; color: var(--muted); font-size: 13px; }
+  </style>
+</head>
+<body>
+  <header>
+    <span class="brand">capexempt</span>
+    <nav>
+      <a href="/" class="{{ 'on' if nav == 'feed' }}">Feed</a>
+      <a href="/queue" class="{{ 'on' if nav == 'queue' }}">Queue</a>
+      <a href="/employers" class="{{ 'on' if nav == 'employers' }}">Employers</a>
+    </nav>
+  </header>
+  <main>{% block body %}{% endblock %}</main>
+</body>
+</html>

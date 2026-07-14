@@ -1,0 +1,132 @@
+"""Web UI: the job feed, an employer's cap-exempt evidence, and the apply queue.
+
+FastAPI + HTMX, server-rendered. No build step, no node_modules — the whole
+point is that this runs locally with `docker compose up`.
+"""
+
+from __future__ import annotations
+
+from fastapi import FastAPI, Form, Request
+from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.templating import Jinja2Templates
+from pathlib import Path
+from sqlalchemy import func
+
+from .db import Application, Employer, Job, init_db, session
+
+app = FastAPI(title="capexempt")
+templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
+
+
+@app.on_event("startup")
+def _startup():
+    init_db()
+
+
+@app.get("/", response_class=HTMLResponse)
+def feed(
+    request: Request,
+    q: str = "",
+    min_score: float = 0.35,
+    category: str = "",
+    remote: bool = False,
+    include_risky: bool = False,
+    limit: int = 100,
+):
+    with session() as s:
+        query = (
+            s.query(Job)
+            .join(Employer)
+            .filter(Job.disqualified.is_(None), Job.relevance >= min_score)
+        )
+        if q:
+            query = query.filter(Job.title.ilike(f"%{q}%"))
+        if category:
+            query = query.filter(Employer.exempt_category == category)
+        if remote:
+            query = query.filter(Job.remote.is_(True))
+        if not include_risky:
+            query = query.filter(Employer.citizenship_risk.is_(False))
+
+        jobs = query.order_by(Job.relevance.desc(), Job.first_seen.desc()).limit(limit).all()
+
+        applied = {a.job_id for a in s.query(Application).all()}
+        stats = {
+            "employers": s.query(Employer).count(),
+            "verified": s.query(Employer).filter(Employer.ats_verified_at.isnot(None)).count(),
+            "jobs": s.query(Job).count(),
+            "disqualified": s.query(Job).filter(Job.disqualified.isnot(None)).count(),
+        }
+        cats = [c for (c,) in s.query(Employer.exempt_category).distinct()]
+
+        return templates.TemplateResponse(
+            request,
+            "feed.html",
+            {
+                "jobs": jobs,
+                "applied": applied,
+                "stats": stats,
+                "cats": sorted(cats),
+                "f": {
+                    "q": q,
+                    "min_score": min_score,
+                    "category": category,
+                    "remote": remote,
+                    "include_risky": include_risky,
+                },
+            },
+        )
+
+
+@app.get("/job/{job_id}", response_class=HTMLResponse)
+def job_detail(request: Request, job_id: int):
+    with session() as s:
+        job = s.get(Job, job_id)
+        return templates.TemplateResponse(
+            request, "job.html",
+            {"job": job, "emp": job.employer, "app": job.application},
+        )
+
+
+@app.post("/queue/{job_id}")
+def queue(job_id: int):
+    """Add a job to the apply queue. This is the button that will eventually
+    trigger tailoring + autofill; for now it records intent."""
+    with session() as s:
+        if not s.query(Application).filter_by(job_id=job_id).one_or_none():
+            s.add(Application(job_id=job_id, status="queued", log=["queued from feed"]))
+            s.commit()
+    return RedirectResponse(f"/job/{job_id}", status_code=303)
+
+
+@app.get("/queue", response_class=HTMLResponse)
+def queue_list(request: Request):
+    with session() as s:
+        apps = s.query(Application).order_by(Application.created_at.desc()).all()
+        return templates.TemplateResponse(request, "queue.html", {"apps": apps})
+
+
+@app.post("/queue/{job_id}/status")
+def set_status(job_id: int, status: str = Form(...)):
+    with session() as s:
+        a = s.query(Application).filter_by(job_id=job_id).one_or_none()
+        if a:
+            a.status = status
+            a.log = (a.log or []) + [f"status -> {status}"]
+            s.commit()
+    return RedirectResponse("/queue", status_code=303)
+
+
+@app.get("/employers", response_class=HTMLResponse)
+def employers(request: Request, only_verified: bool = False):
+    with session() as s:
+        q = s.query(
+            Employer, func.count(Job.id).label("njobs")
+        ).outerjoin(Job).group_by(Employer.id)
+        if only_verified:
+            q = q.filter(Employer.ats_verified_at.isnot(None))
+        rows = q.order_by(Employer.lca_count.desc().nullslast()).limit(300).all()
+        return templates.TemplateResponse(
+            request, "employers.html",
+            {"rows": rows, "only_verified": only_verified},
+        )

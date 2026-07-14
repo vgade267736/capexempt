@@ -1,0 +1,49 @@
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: capex
+      POSTGRES_PASSWORD: capex
+      POSTGRES_DB: capex
+    ports:
+      - "5433:5432"   # 5433 on the host to avoid colliding with a local Postgres
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U capex -d capex"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  app:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+psycopg://capex:capex@db:5432/capex
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    volumes:
+      - ./src:/app/src
+      - ./data:/app/data
+      - ./out:/app/out
+    # Idle by default; drive it with `docker compose run --rm app capex <cmd>`
+    command: ["sleep", "infinity"]
+
+  web:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+psycopg://capex:capex@db:5432/capex
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./src:/app/src
+      - ./out:/app/out
+    command: ["uvicorn", "capexempt.web:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
+
+volumes:
+  pgdata:

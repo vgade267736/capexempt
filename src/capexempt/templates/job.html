@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% set nav = 'feed' %}
+{% block title %}{{ job.title }}{% endblock %}
+{% block body %}
+<a href="/" style="color:var(--muted);font-size:13px;text-decoration:none">← back to feed</a>
+<h1 style="margin-top:12px">{{ job.title }}</h1>
+<div class="sub">
+  {{ job.employer.name }}{% if job.location %} · {{ job.location }}{% endif %}
+  {% if job.posted_on %} · {{ job.posted_on }}{% endif %}
+</div>
+
+<div class="panel">
+  <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+    <a href="{{ job.url }}" target="_blank"><button>Open application ↗</button></a>
+    {% if app %}
+      <span class="tag ok">in queue — {{ app.status }}</span>
+    {% else %}
+      <form method="post" action="/queue/{{ job.id }}" style="display:inline">
+        <button class="ghost" type="submit">Add to apply queue</button>
+      </form>
+    {% endif %}
+    <span style="margin-left:auto;color:var(--muted);font-size:13px">
+      relevance <b style="color:var(--ink)">{{ '%.2f'|format(job.relevance) }}</b>
+    </span>
+  </div>
+</div>
+
+<div class="panel">
+  <b style="font-size:14px">Why this employer is likely cap-exempt</b>
+  <div style="margin-top:6px;font-size:13px;color:var(--muted)">
+    Category <b style="color:var(--ink)">{{ job.employer.exempt_category.replace('_',' ') }}</b>
+    · confidence {{ '%.0f'|format(job.employer.exempt_confidence * 100) }}%
+    {% if job.employer.lca_count %}
+      · <b style="color:var(--ink)">{{ job.employer.lca_count }}</b> LCA filings on record
+    {% endif %}
+    {% if job.employer.lca_median_wage %}
+      · median wage ${{ '{:,}'.format(job.employer.lca_median_wage) }}
+    {% endif %}
+  </div>
+  <ul class="ev">
+    {% for e in job.employer.exempt_evidence %}<li>{{ e }}</li>{% endfor %}
+  </ul>
+  {% if job.employer.citizenship_risk %}
+  <div style="margin-top:10px;font-size:13px;color:var(--warn)">
+    ⚠ Most technical roles here require a security clearance (US citizens only).
+  </div>
+  {% endif %}
+  <div style="margin-top:10px;font-size:12px;color:var(--muted)">
+    Cap-exemption is decided by USCIS per petition. This is an inference, not a ruling.
+  </div>
+</div>
+
+{% if job.relevance_reasons %}
+<div class="panel">
+  <b style="font-size:14px">Why this ranked here</b>
+  <ul class="ev">{% for r in job.relevance_reasons %}<li>{{ r }}</li>{% endfor %}</ul>
+</div>
+{% endif %}
+
+<div class="panel">
+  <b style="font-size:14px">Description</b>
+  <div class="desc" style="margin-top:8px">{{ job.description or 'No description captured.' }}</div>
+</div>
+{% endblock %}

@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% set nav = 'queue' %}
+{% block body %}
+<h1>Apply queue</h1>
+<div class="sub">Jobs you've marked. Resume tailoring and autofill hook in here next.</div>
+{% if apps %}
+<table>
+  <tr><th>Job</th><th>Employer</th><th>Status</th><th>Set status</th></tr>
+  {% for a in apps %}
+  <tr>
+    <td><a href="/job/{{ a.job.id }}" style="text-decoration:none">{{ a.job.title }}</a></td>
+    <td style="color:var(--muted)">{{ a.job.employer.name }}</td>
+    <td><span class="tag {{ 'ok' if a.status in ('submitted','interview','offer') }}">{{ a.status }}</span></td>
+    <td>
+      <form method="post" action="/queue/{{ a.job.id }}/status" style="display:flex;gap:6px">
+        <select name="status">
+          {% for st in ['queued','tailored','filled','submitted','rejected','interview','offer'] %}
+          <option value="{{ st }}" {{ 'selected' if a.status == st }}>{{ st }}</option>
+          {% endfor %}
+        </select>
+        <button class="ghost" type="submit">Save</button>
+      </form>
+    </td>
+  </tr>
+  {% endfor %}
+</table>
+{% else %}
+<div class="empty">Queue is empty. Add jobs from the feed.</div>
+{% endif %}
+{% endblock %}

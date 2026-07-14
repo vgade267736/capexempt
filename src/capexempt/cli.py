@@ -1,0 +1,125 @@
+from __future__ import annotations
+
+import typer
+from rich.console import Console
+from rich.table import Table
+
+from . import ellis
+from . import ingest as ingest_mod
+from . import registry
+from .db import Employer, Job, init_db, session
+
+app = typer.Typer(help="Find and apply to jobs at cap-exempt H-1B employers.", no_args_is_help=True)
+console = Console()
+
+
+@app.command("import-ellis")
+def import_ellis(
+    max_pages: int = typer.Option(None, help="Stop after N pages (for testing)"),
+):
+    """Import the Ellis cap-exempt directory (~2,350 employers with LCA data)."""
+    init_db()
+    console.print("Importing ellis.com cap-exempt directory...")
+    added, updated = ellis.import_all(max_pages=max_pages)
+    with session() as s:
+        total = s.query(Employer).count()
+    console.print(f"[green]Imported.[/] {added} new, {updated} updated, {total} employers total.")
+
+
+@app.command()
+def seed():
+    """Apply the curated overlay in data/employers.yaml (ATS hints, clearance flags)."""
+    init_db()
+    attached, created = registry.load_seed()
+    with session() as s:
+        total = s.query(Employer).count()
+    console.print(
+        f"[green]Overlay applied.[/] {attached} attached to existing employers, "
+        f"{created} new. {total} total."
+    )
+
+
+@app.command()
+def discover(
+    only: str = typer.Option(None, help="Limit to one employer slug"),
+    top: int = typer.Option(100, help="Probe the N employers with the most LCA filings"),
+):
+    """Resolve live Workday endpoints, prioritizing the heaviest sponsors."""
+    init_db()
+    console.print(f"Probing Workday endpoints for top {top} sponsors (takes a few minutes)...")
+    verified = registry.discover(only=only, top=None if only else top)
+
+    table = Table("employer", "verified endpoint", "open jobs")
+    for slug, endpoint, total in sorted(verified, key=lambda v: -v[2])[:40]:
+        table.add_row(slug, endpoint, str(total))
+    console.print(table)
+    console.print(f"[green]{len(verified)}[/] employers with a live Workday endpoint.")
+
+
+@app.command()
+def crawl(
+    only: str = typer.Option(None, help="Limit to one employer slug"),
+    limit: int = typer.Option(None, help="Max postings per employer (for testing)"),
+):
+    """Fetch postings from every verified employer and score them."""
+    init_db()
+    for slug, new, upd, err in ingest_mod.ingest_all(only=only, limit=limit):
+        if err:
+            console.print(f"  [red]{slug}[/]: {err}")
+        else:
+            console.print(f"  [green]{slug}[/]: {new} new, {upd} updated")
+
+
+@app.command()
+def jobs(
+    min_score: float = typer.Option(0.35, help="Minimum relevance"),
+    limit: int = typer.Option(30),
+    include_risky: bool = typer.Option(False, help="Include clearance-heavy employers"),
+):
+    """Show the ranked job feed."""
+    init_db()
+    with session() as s:
+        q = (
+            s.query(Job)
+            .join(Employer)
+            .filter(Job.disqualified.is_(None), Job.relevance >= min_score)
+        )
+        if not include_risky:
+            q = q.filter(Employer.citizenship_risk.is_(False))
+        rows = q.order_by(Job.relevance.desc()).limit(limit).all()
+
+        table = Table("score", "title", "employer", "location", "posted")
+        for j in rows:
+            table.add_row(
+                f"{j.relevance:.2f}",
+                j.title[:58],
+                j.employer.slug,
+                (j.location or "")[:26],
+                (j.posted_on or "")[:18],
+            )
+        console.print(table)
+
+        total = s.query(Job).count()
+        dq = s.query(Job).filter(Job.disqualified.isnot(None)).count()
+        console.print(f"\n{len(rows)} shown · {total} crawled · {dq} disqualified (no sponsorship)")
+
+
+@app.command()
+def stats():
+    """Registry and crawl coverage, by exemption category."""
+    init_db()
+    with session() as s:
+        cats = [c for (c,) in s.query(Employer.exempt_category).distinct()]
+        table = Table("category", "employers", "sponsors (LCA>0)", "ats verified", "jobs")
+        for cat in sorted(cats):
+            emps = s.query(Employer).filter_by(exempt_category=cat)
+            sponsors = emps.filter(Employer.lca_count > 0).count()
+            verified = emps.filter(Employer.ats_verified_at.isnot(None)).count()
+            njobs = s.query(Job).join(Employer).filter(Employer.exempt_category == cat).count()
+            table.add_row(cat, str(emps.count()), str(sponsors), str(verified), str(njobs))
+        console.print(table)
+        console.print(f"\nTotal employers: {s.query(Employer).count()}")
+
+
+if __name__ == "__main__":
+    app()

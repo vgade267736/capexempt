@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% set nav = 'feed' %}
+{% block body %}
+<h1>Job feed</h1>
+<div class="sub">Ranked roles at likely cap-exempt H-1B employers.</div>
+
+<div class="statbar">
+  <span><b>{{ stats.employers }}</b> employers</span>
+  <span><b>{{ stats.verified }}</b> with live job boards</span>
+  <span><b>{{ stats.jobs }}</b> postings crawled</span>
+  <span><b>{{ stats.disqualified }}</b> filtered (no sponsorship)</span>
+</div>
+
+<div class="panel">
+  <form class="filters" method="get">
+    <input type="text" name="q" placeholder="Search titles…" value="{{ f.q }}">
+    <select name="category">
+      <option value="">All categories</option>
+      {% for c in cats %}
+      <option value="{{ c }}" {{ 'selected' if f.category == c }}>{{ c.replace('_',' ') }}</option>
+      {% endfor %}
+    </select>
+    <label class="check">min score
+      <input type="number" name="min_score" step="0.05" min="0" max="1"
+             value="{{ f.min_score }}" style="width:70px">
+    </label>
+    <label class="check">
+      <input type="checkbox" name="remote" value="true" {{ 'checked' if f.remote }}> Remote only
+    </label>
+    <label class="check">
+      <input type="checkbox" name="include_risky" value="true" {{ 'checked' if f.include_risky }}>
+      Include clearance-gated
+    </label>
+    <button type="submit">Filter</button>
+  </form>
+</div>
+
+{% for j in jobs %}
+<a class="job" href="/job/{{ j.id }}">
+  <div class="score">{{ '%.2f'|format(j.relevance) }}</div>
+  <div class="body">
+    <div class="t">
+      {{ j.title }}
+      {% if j.id in applied %}<span class="tag ok">queued</span>{% endif %}
+      {% if j.remote %}<span class="tag">remote</span>{% endif %}
+      {% if j.employer.citizenship_risk %}<span class="tag warn">clearance</span>{% endif %}
+    </div>
+    <div class="m">
+      {{ j.employer.name }}
+      {% if j.location %}· {{ j.location }}{% endif %}
+      {% if j.employer.lca_count %}· {{ j.employer.lca_count }} LCA filings{% endif %}
+      {% if j.posted_on %}· {{ j.posted_on }}{% endif %}
+    </div>
+  </div>
+</a>
+{% else %}
+<div class="empty">No jobs match. Try lowering the minimum score, or run <code>capex crawl</code>.</div>
+{% endfor %}
+{% endblock %}
