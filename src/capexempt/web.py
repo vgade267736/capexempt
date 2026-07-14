@@ -99,6 +99,37 @@ def queue(job_id: int):
     return RedirectResponse(f"/job/{job_id}", status_code=303)
 
 
+@app.post("/apply/{job_id}")
+def one_click_apply(job_id: int):
+    """One-click: tailor the resume, render the PDF, record the application.
+    Stops before submission — the tailored PDF and the real apply URL are shown
+    for a human to finish."""
+    from . import apply as apply_mod
+
+    try:
+        apply_mod.apply_to_job(job_id)
+    except Exception as exc:
+        with session() as s:
+            a = s.query(Application).filter_by(job_id=job_id).one_or_none()
+            if a:
+                a.status = "error"
+                a.log = (a.log or []) + [f"apply failed: {str(exc)[:200]}"]
+                s.commit()
+    return RedirectResponse(f"/job/{job_id}", status_code=303)
+
+
+@app.get("/resume/{job_id}")
+def resume_pdf(job_id: int):
+    from fastapi.responses import FileResponse
+
+    with session() as s:
+        a = s.query(Application).filter_by(job_id=job_id).one_or_none()
+        if a and a.resume_path and Path(a.resume_path).exists():
+            return FileResponse(a.resume_path, media_type="application/pdf",
+                                filename=Path(a.resume_path).name)
+    return HTMLResponse("No resume yet.", status_code=404)
+
+
 @app.get("/queue", response_class=HTMLResponse)
 def queue_list(request: Request):
     with session() as s:

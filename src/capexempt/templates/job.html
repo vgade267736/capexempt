@@ -11,18 +11,27 @@
 
 <div class="panel">
   <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
-    <a href="{{ job.url }}" target="_blank"><button>Open application ↗</button></a>
-    {% if app %}
-      <span class="tag ok">in queue — {{ app.status }}</span>
-    {% else %}
-      <form method="post" action="/queue/{{ job.id }}" style="display:inline">
-        <button class="ghost" type="submit">Add to apply queue</button>
-      </form>
+    <form method="post" action="/apply/{{ job.id }}" style="display:inline">
+      <button type="submit">⚡ One-click apply</button>
+    </form>
+    {% if app and app.resume_path %}
+      <a href="/resume/{{ job.id }}" target="_blank"><button class="ghost">View tailored resume ↗</button></a>
     {% endif %}
+    <a href="{{ job.url }}" target="_blank"><button class="ghost">Open application page ↗</button></a>
+    {% if app %}<span class="tag {{ 'ok' if app.status in ('tailored','submitted') }}">{{ app.status }}</span>{% endif %}
     <span style="margin-left:auto;color:var(--muted);font-size:13px">
       relevance <b style="color:var(--ink)">{{ '%.2f'|format(job.relevance) }}</b>
     </span>
   </div>
+  <div style="margin-top:8px;font-size:12px;color:var(--muted)">
+    One-click tailors your resume to this posting from your fact bank and renders an
+    ATS-ready PDF. It stops here — review the PDF, then submit on the application page.
+  </div>
+  {% if app and app.log %}
+  <details style="margin-top:8px"><summary style="cursor:pointer;font-size:12px;color:var(--muted)">apply log</summary>
+    <ul class="ev">{% for line in app.log %}<li>{{ line }}</li>{% endfor %}</ul>
+  </details>
+  {% endif %}
 </div>
 
 <div class="panel">

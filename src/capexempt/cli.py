@@ -142,6 +142,22 @@ def jobs(
 
 
 @app.command()
+def tailor(job_id: int = typer.Argument(..., help="Job id from `capex jobs`")):
+    """Tailor and render an ATS-ready resume PDF for one job (one-click apply)."""
+    from . import apply as apply_mod
+
+    init_db()
+    res = apply_mod.apply_to_job(job_id)
+    if res["using_example_profile"]:
+        console.print("[yellow]Using data/profile.example.yaml — copy it to data/profile.yaml and fill it in.[/]")
+    console.print(f"[green]Resume ready:[/] {res['resume_path']}")
+    console.print(f"Headline: {res['headline']}")
+    console.print(f"{res['bullets']} bullets selected. Apply at: {res['apply_url']}")
+    for w in res["warnings"]:
+        console.print(f"  [yellow]![/] {w}")
+
+
+@app.command()
 def stats():
     """Registry and crawl coverage, by exemption category."""
     init_db()

@@ -1,0 +1,91 @@
+# Your profile and fact bank. Copy to data/profile.yaml and fill in.
+#
+# The `facts` list is the anti-fabrication core of resume tailoring: every bullet
+# on a generated resume must trace back to one of these fact IDs. The tailoring
+# model is allowed to SELECT which facts to include and REPHRASE them to mirror a
+# job's language — it is forbidden from inventing anything not represented here.
+# So put every real accomplishment, metric, and skill in as its own fact.
+
+contact:
+  name: Your Name
+  email: you@example.com
+  phone: "+1 212 555 0142"   # E.164; RenderCV validates this strictly
+  location: City, ST
+  linkedin: https://linkedin.com/in/you
+  github: https://github.com/you
+  website: ""
+
+# Answers to the questions every ATS asks. Used by the autofill layer so it can
+# fill work-authorization and EEO fields without stopping to ask you each time.
+application_answers:
+  work_authorized_us: true
+  requires_sponsorship: true          # true for H-1B candidates — the whole point
+  sponsorship_note: "Requires H-1B sponsorship; targeting cap-exempt employers."
+  willing_to_relocate: true
+  earliest_start_date: "2 weeks"
+  # EEO / demographic questions are optional to answer; "decline" is always valid.
+  gender: "Decline to self-identify"
+  race_ethnicity: "Decline to self-identify"
+  veteran_status: "I am not a protected veteran"
+  disability_status: "I do not wish to answer"
+
+education:
+  - school: Your University
+    degree: M.S. in Computer Science
+    location: City, ST
+    start: "2021"
+    end: "2023"
+    gpa: "3.9/4.0"
+    notes: "Relevant coursework: Distributed Systems, Machine Learning, HPC"
+
+# One entry per role. `facts` under each are the reusable bullets.
+experience:
+  - id: role-acme
+    title: Machine Learning Engineer
+    org: Acme Corp
+    location: City, ST
+    start: "2023-06"
+    end: present
+    facts:
+      - id: acme-1
+        text: "Built a distributed training pipeline on a 64-GPU Slurm cluster, cutting model iteration time from 3 days to 8 hours."
+        tags: [hpc, ml, python, slurm, distributed]
+        metric: "3 days -> 8 hours"
+      - id: acme-2
+        text: "Deployed a real-time inference service handling 12k requests/sec at p99 latency under 40ms."
+        tags: [ml, serving, latency, kubernetes]
+        metric: "12k req/s, p99 < 40ms"
+      - id: acme-3
+        text: "Reduced data-pipeline cloud spend 38% by rewriting Spark jobs to run on managed autoscaling."
+        tags: [data-engineering, spark, cost, aws]
+        metric: "-38% spend"
+
+  - id: role-university-lab
+    title: Graduate Research Assistant
+    org: University HPC Lab
+    location: City, ST
+    start: "2021-09"
+    end: "2023-05"
+    facts:
+      - id: lab-1
+        text: "Parallelized a genomics analysis workflow with MPI and CUDA, achieving 22x speedup over the serial baseline."
+        tags: [hpc, cuda, mpi, bioinformatics, c++]
+        metric: "22x speedup"
+      - id: lab-2
+        text: "Co-authored a paper on scalable graph algorithms, presented at an ACM workshop."
+        tags: [research, publications, algorithms]
+        metric: ""
+
+# Freestanding skills (things not tied to one bullet). Tagged for matching.
+skills:
+  languages: [Python, C++, SQL, Go]
+  ml: [PyTorch, TensorFlow, scikit-learn, "LLM fine-tuning"]
+  systems: [Slurm, MPI, CUDA, Kubernetes, Docker, Spark]
+  cloud: [AWS, GCP]
+
+# Optional: extra facts not tied to a role (open source, awards, certifications).
+other_facts:
+  - id: oss-1
+    text: "Maintainer of an open-source distributed job scheduler with 1.2k GitHub stars."
+    tags: [open-source, distributed, systems]
+    metric: "1.2k stars"
