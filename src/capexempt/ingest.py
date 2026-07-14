@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from . import connectors
 from .db import Employer, Job, session, utcnow
+from .postdate import parse_posted
 from .relevance import disqualify, score, title_prescreen
 
 
@@ -31,6 +32,7 @@ def ingest_employer(emp: Employer, s, limit: int | None = None) -> tuple[int, in
         job.location = r.location
         job.description = r.description
         job.posted_on = r.posted_on
+        job.posted_at = parse_posted(r.posted_on, job.first_seen or utcnow())
         job.remote = r.remote
         job.content_hash = r.content_hash
         job.last_seen = utcnow()

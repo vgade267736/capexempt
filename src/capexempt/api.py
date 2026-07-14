@@ -84,7 +84,7 @@ def overview():
 
 @router.get("/jobs")
 def jobs(q: str = "", min_score: float = 0.35, category: str = "", remote: bool = False,
-         include_risky: bool = False, limit: int = 100):
+         include_risky: bool = False, sort: str = "relevance", limit: int = 100):
     with session() as s:
         query = (
             s.query(Job).join(Employer)
@@ -98,7 +98,14 @@ def jobs(q: str = "", min_score: float = 0.35, category: str = "", remote: bool 
             query = query.filter(Job.remote.is_(True))
         if not include_risky:
             query = query.filter(Employer.citizenship_risk.is_(False))
-        rows = query.order_by(Job.relevance.desc(), Job.first_seen.desc()).limit(limit).all()
+
+        if sort == "recent":
+            # Newest first. posted_at is approximate for Workday relative dates;
+            # rows without a parseable date sort last, then by relevance.
+            order = (Job.posted_at.desc().nullslast(), Job.relevance.desc())
+        else:
+            order = (Job.relevance.desc(), Job.posted_at.desc().nullslast())
+        rows = query.order_by(*order).limit(limit).all()
 
         applied = {a.job_id for a in s.query(Application).all()}
         return [

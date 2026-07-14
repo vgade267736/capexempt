@@ -15,16 +15,17 @@ export default function Jobs() {
   const [category, setCategory] = useState("");
   const [remote, setRemote] = useState(false);
   const [risky, setRisky] = useState(false);
+  const [sort, setSort] = useState("relevance");
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     const p = new URLSearchParams({
       q, min_score: String(minScore), category,
-      remote: String(remote), include_risky: String(risky), limit: "150",
+      remote: String(remote), include_risky: String(risky), sort, limit: "150",
     });
     setLoading(true);
     getJSON<Job[]>(`/api/jobs?${p}`).then((d) => { setJobs(d); setLoading(false); });
-  }, [q, minScore, category, remote, risky]);
+  }, [q, minScore, category, remote, risky, sort]);
 
   return (
     <>
@@ -49,6 +50,10 @@ export default function Jobs() {
         </select>
         <label className="check"><input type="checkbox" checked={remote} onChange={(e) => setRemote(e.target.checked)} /> Remote</label>
         <label className="check"><input type="checkbox" checked={risky} onChange={(e) => setRisky(e.target.checked)} /> Include clearance-gated</label>
+        <select value={sort} onChange={(e) => setSort(e.target.value)} title="Sort order">
+          <option value="relevance">Sort: relevance</option>
+          <option value="recent">Sort: newest posted</option>
+        </select>
         <span className="sub2" style={{ marginLeft: "auto" }}>{jobs.length} shown</span>
       </div>
 

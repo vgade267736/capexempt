@@ -104,6 +104,11 @@ class Job(Base):
     url: Mapped[str] = mapped_column(Text)
     description: Mapped[str | None] = mapped_column(Text)
     posted_on: Mapped[str | None] = mapped_column(String(80))
+    # `posted_on` is free text and differs per ATS ("Posted 4 Days Ago", an ISO
+    # date, epoch ms). `posted_at` is that parsed into a real timestamp so the
+    # feed can actually be sorted by recency. Approximate for Workday's relative
+    # strings (derived from crawl time); exact where the ATS gives a real date.
+    posted_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
 
     # Lets a re-crawl skip re-processing postings whose content hasn't changed.
     content_hash: Mapped[str | None] = mapped_column(String(64))
