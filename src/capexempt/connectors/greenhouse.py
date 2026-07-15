@@ -21,6 +21,7 @@ class GreenhouseConnector(Connector):
         config: dict,
         limit: int | None = None,
         prescreen: Callable[[str], bool] | None = None,
+        descriptions: bool = True,
     ) -> list[RawJob]:
         board = config["board"]
         url = f"https://boards-api.greenhouse.io/v1/boards/{board}/jobs?content=true"
@@ -57,6 +58,7 @@ class LeverConnector(Connector):
         config: dict,
         limit: int | None = None,
         prescreen: Callable[[str], bool] | None = None,
+        descriptions: bool = True,
     ) -> list[RawJob]:
         company = config["company"]
         url = f"https://api.lever.co/v0/postings/{company}?mode=json"

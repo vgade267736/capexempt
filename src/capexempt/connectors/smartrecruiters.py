@@ -27,6 +27,7 @@ class SmartRecruitersConnector(Connector):
         config: dict,
         limit: int | None = None,
         prescreen: Callable[[str], bool] | None = None,
+        descriptions: bool = True,
     ) -> list[RawJob]:
         company = config["company"]
         base = f"https://api.smartrecruiters.com/v1/companies/{company}/postings"
@@ -65,6 +66,9 @@ class SmartRecruitersConnector(Connector):
 
         if prescreen:
             jobs = [j for j in jobs if prescreen(j.title)]
+
+        if not descriptions:
+            return jobs
 
         # Full ad text is a per-posting call; only spend it on survivors.
         with httpx.Client(headers=UA, timeout=30) as client:

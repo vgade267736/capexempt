@@ -161,6 +161,7 @@ class WorkdayConnector(Connector):
         config: dict,
         limit: int | None = None,
         prescreen: Callable[[str], bool] | None = None,
+        descriptions: bool = True,
     ) -> list[RawJob]:
         tenant, site, host = config["tenant"], config["site"], config.get("host", "wd1")
         root = base_url(tenant, site, host)
@@ -219,6 +220,9 @@ class WorkdayConnector(Connector):
             # on postings that survived the title prescreen.
             if prescreen:
                 jobs = [j for j in jobs if prescreen(j.title)]
+
+            if not descriptions:
+                return jobs
 
             for job in jobs:
                 try:

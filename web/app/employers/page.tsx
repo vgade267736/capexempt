@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { CATEGORY_LABEL, CATEGORY_COLOR, getJSON, fmt } from "../lib";
 
 type Emp = {
@@ -48,7 +49,7 @@ export default function Employers() {
               <tr key={e.slug}>
                 <td>
                   <div style={{ fontWeight: 550, display: "flex", alignItems: "center", gap: 8 }}>
-                    {e.name}
+                    <Link href={`/company/${e.slug}`} className="link">{e.name}</Link>
                     {e.clearance && <span className="tag warn">clearance</span>}
                   </div>
                   <div className="sub2">{[e.city, e.state].filter(Boolean).join(", ")}</div>

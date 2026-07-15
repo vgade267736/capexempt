@@ -48,7 +48,10 @@ class Connector:
         config: dict,
         limit: int | None = None,
         prescreen: Callable[[str], bool] | None = None,
+        descriptions: bool = True,
     ) -> list[RawJob]:
         """`prescreen` filters on title before descriptions are fetched, so a
-        connector can skip a round-trip per obviously-irrelevant posting."""
+        connector can skip a round-trip per obviously-irrelevant posting.
+        `descriptions=False` skips the per-posting description fetch entirely —
+        used for a fast, complete listing of a company's openings."""
         raise NotImplementedError

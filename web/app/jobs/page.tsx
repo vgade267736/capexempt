@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { CATEGORY_LABEL, CATEGORY_COLOR, getJSON } from "../lib";
 
 type Job = {
@@ -80,7 +81,7 @@ export default function Jobs() {
                 <td>
                   <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
                     <span style={{ width: 8, height: 8, borderRadius: 3, background: CATEGORY_COLOR[j.category] }} />
-                    {j.employer}
+                    <Link href={`/company/${j.employer_slug}`} className="link">{j.employer}</Link>
                   </span>
                   <div className="sub2">{j.lca ? `${j.lca.toLocaleString()} LCA filings` : ""}{j.ats ? ` · ${j.ats}` : ""}</div>
                 </td>

@@ -143,6 +143,95 @@ def employers(only_verified: bool = False, limit: int = 300):
         ]
 
 
+@router.get("/map")
+def map_points(only_verified: bool = False):
+    """Employers with a US state, for plotting. Kept lean — the map draws
+    thousands of dots, so no descriptions or wages here."""
+    with session() as s:
+        q = (
+            s.query(Employer, func.count(Job.id).label("n"))
+            .outerjoin(Job, (Job.employer_id == Employer.id) & (Job.disqualified.is_(None)))
+            .filter(Employer.state.isnot(None))
+            .group_by(Employer.id)
+        )
+        if only_verified:
+            q = q.filter(Employer.ats_verified_at.isnot(None))
+        return [
+            {
+                "slug": e.slug, "name": e.name, "state": e.state, "city": e.city,
+                "category": e.exempt_category, "verified": e.ats_verified_at is not None,
+                "clearance": e.citizenship_risk, "lca": e.lca_count, "jobs": n,
+            }
+            for e, n in q.all()
+        ]
+
+
+@router.get("/company/{slug}")
+def company(slug: str):
+    """Employer detail + the relevant roles we've crawled for them."""
+    with session() as s:
+        e = s.query(Employer).filter_by(slug=slug).one_or_none()
+        if e is None:
+            return {"error": "not found"}
+        jobs = (
+            s.query(Job).filter_by(employer_id=e.id)
+            .filter(Job.disqualified.is_(None))
+            .order_by(Job.relevance.desc().nullslast()).all()
+        )
+        return {
+            "employer": {
+                "slug": e.slug, "name": e.name, "category": e.exempt_category,
+                "state": e.state, "city": e.city, "lca": e.lca_count,
+                "median_wage": e.lca_median_wage, "ats": e.ats, "domain": e.domain,
+                "verified": e.ats_verified_at is not None, "clearance": e.citizenship_risk,
+                "confidence": e.exempt_confidence, "evidence": e.exempt_evidence or [],
+                "notes": e.notes,
+            },
+            "matched_jobs": [
+                {"id": j.id, "title": j.title, "location": j.location, "remote": j.remote,
+                 "relevance": round(j.relevance or 0, 2), "posted_on": j.posted_on, "url": j.url}
+                for j in jobs
+            ],
+        }
+
+
+# Small in-process cache so re-opening a company page doesn't re-hit the ATS.
+_live_cache: dict[str, tuple[float, list]] = {}
+_LIVE_TTL = 600  # seconds
+
+
+@router.get("/company/{slug}/live")
+def company_live(slug: str, limit: int = 400):
+    """Every open posting on the employer's real job board, fetched live
+    (listings only — no descriptions — so it's fast). This is the true full
+    list; the crawler only keeps the roles relevant to the user."""
+    import time as _time
+
+    from . import connectors
+
+    cached = _live_cache.get(slug)
+    if cached and _time.time() - cached[0] < _LIVE_TTL:
+        return {"jobs": cached[1], "cached": True}
+
+    with session() as s:
+        e = s.query(Employer).filter_by(slug=slug).one_or_none()
+        if e is None or not e.ats or not e.ats_config or e.ats_verified_at is None:
+            return {"jobs": [], "error": "no live job board on record"}
+        conn = connectors.get(e.ats)
+        if conn is None:
+            return {"jobs": [], "error": f"no connector for {e.ats}"}
+        config = dict(e.ats_config)
+
+    try:
+        raw = conn.fetch(config, limit=limit, descriptions=False)
+    except Exception as exc:
+        return {"jobs": [], "error": str(exc)[:120]}
+
+    jobs = [{"title": r.title, "location": r.location, "url": r.url, "remote": r.remote} for r in raw]
+    _live_cache[slug] = (_time.time(), jobs)
+    return {"jobs": jobs, "cached": False}
+
+
 @router.get("/applications")
 def applications():
     with session() as s:
