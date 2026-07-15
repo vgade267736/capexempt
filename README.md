@@ -9,10 +9,11 @@ and can file petitions year-round.
 ```bash
 docker compose up -d db
 docker compose run --rm app capex import-ellis        # ~2,350 employers + LCA data
+docker compose run --rm app capex import-ipeds        # +2,200 accredited institutions from IPEDS
 docker compose run --rm app capex seed                # curated overlay: ATS hints, clearance flags
 docker compose run --rm app capex discover --top 250  # resolve live job boards
 docker compose run --rm app capex crawl               # fetch + score postings
-docker compose up -d web                              # http://localhost:8000
+docker compose up -d web                              # http://localhost:8000  (dashboard on :3000)
 ```
 
 ## How it works
