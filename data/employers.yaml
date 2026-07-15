@@ -58,9 +58,13 @@ employers:
   - slug: columbia
     name: Columbia University
     state: NY
+    domain: columbia.edu
     category: higher_ed
     confidence: 0.98
-    ats: {type: workday, candidates: [{tenant: columbia, site: Columbia, host: wd5}, {tenant: columbia, site: Careers, host: wd5}]}
+    # Not Workday. careers.columbia.edu is bot-blocked (403), and the real board
+    # is a JS-rendered PageUp front-end with no JSON API — so it's scraped via
+    # the browser connector against its listing URL.
+    ats: {type: browser, url: "https://opportunities.columbia.edu/jobs/search", job_re: "/jobs/[a-z0-9-]+", exclude_re: "search|alert|saved|login|signin", max_pages: 25}
   - slug: cornell
     name: Cornell University
     state: NY

@@ -1,4 +1,5 @@
 from .base import Connector, RawJob, html_to_text
+from .browser import BrowserConnector
 from .greenhouse import GreenhouseConnector, LeverConnector
 from .smartrecruiters import SmartRecruitersConnector
 from .workday import WorkdayConnector
@@ -10,6 +11,7 @@ REGISTRY: dict[str, Connector] = {
         GreenhouseConnector,
         LeverConnector,
         SmartRecruitersConnector,
+        BrowserConnector,
     )
 }
 
