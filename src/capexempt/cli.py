@@ -4,7 +4,7 @@ import typer
 from rich.console import Console
 from rich.table import Table
 
-from . import atsdetect, ellis, ipeds
+from . import atsdetect, ellis
 from . import ingest as ingest_mod
 from . import registry
 from .db import Employer, Job, init_db, session
@@ -24,20 +24,6 @@ def import_ellis(
     with session() as s:
         total = s.query(Employer).count()
     console.print(f"[green]Imported.[/] {added} new, {updated} updated, {total} employers total.")
-
-
-@app.command("import-ipeds")
-def import_ipeds():
-    """Add all US public/nonprofit degree-granting institutions from IPEDS."""
-    init_db()
-    console.print("Importing IPEDS higher-ed directory (all 50 states + DC + PR)...")
-    added, matched, skipped = ipeds.import_all()
-    with session() as s:
-        total = s.query(Employer).count()
-    console.print(
-        f"[green]Imported.[/] {added} new institutions added, {matched} already in registry, "
-        f"{skipped} skipped (for-profit or non-degree). {total} employers total."
-    )
 
 
 @app.command()
