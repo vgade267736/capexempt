@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { WorkAuth } from "../components/WorkAuth";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   APP_STATUS_LABEL, APP_STATUS_TAG, CATEGORY_COLOR, RUNNING_STATUSES, getJSON, postJSON,
@@ -12,6 +13,7 @@ type Job = {
   cap_exempt: boolean; location: string | null; remote: boolean; relevance: number;
   posted_on: string | null; posted_at: string | null; url: string; ats: string | null;
   clearance: boolean; lca: number | null; app_status: string | null; tags: string[]; pay: string | null;
+  signals: string[]; excludes_you: string[];
   autofill: boolean;
 };
 type App = {
@@ -70,6 +72,8 @@ export default function Jobs() {
   const [prefsReady, setPrefsReady] = useState(false);
   const [autopilot, setAutopilot] = useState("");
   const [needsSponsor, setNeedsSponsor] = useState(false);
+  const [hasBlocks, setHasBlocks] = useState(false);
+  const [showOut, setShowOut] = useState(false);
   const [defaults, setDefaults] = useState({ category: "", risky: false });
   useEffect(() => {
     getJSON<{ enabled: boolean; applied_today: number; daily_cap: number }>("/api/autopilot")
@@ -90,7 +94,7 @@ export default function Jobs() {
       // clearance-gated labs too.
       const el = c.eligibility || { needs_sponsorship: false, blocks: [] };
       const d = { category: el.needs_sponsorship ? "sponsors" : "", risky: !el.blocks.includes("US citizens only") };
-      setNeedsSponsor(el.needs_sponsorship); setDefaults(d); setCategory(d.category); setRisky(d.risky);
+      setNeedsSponsor(el.needs_sponsorship); setHasBlocks(el.blocks.length > 0); setDefaults(d); setCategory(d.category); setRisky(d.risky);
       setProfiles(ps);
       setProfile((ps.find((p) => p.default) || ps[0])?.id || "");
     }).catch(() => {}).finally(() => setPrefsReady(true));
@@ -105,10 +109,10 @@ export default function Jobs() {
     const p = new URLSearchParams({
       q: debouncedQ, min_score: String(minScore), category,
       remote: String(remote), include_risky: String(risky), sort, limit: String(PAGE),
-      us_only: String(usOnly), levels: levels.join(","), ...(profile ? { profile } : {}),
+      us_only: String(usOnly), levels: levels.join(","), include_excluded: String(showOut), ...(profile ? { profile } : {}),
     });
     return getJSON<Job[]>(`/api/jobs?${p}`).then((d) => { setJobs(d); setLoading(false); });
-  }, [debouncedQ, minScore, category, remote, risky, sort, usOnly, levels, profile]);
+  }, [debouncedQ, minScore, category, remote, risky, sort, usOnly, levels, profile, showOut]);
 
   const loadApps = useCallback(
     () => getJSON<App[]>("/api/applications").then(setApps).catch(() => {}),
@@ -153,7 +157,7 @@ export default function Jobs() {
   }
 
   const topEligible = useMemo(
-    () => jobs.filter((j) => !j.app_status && j.autofill).slice(0, TOP_N),
+    () => jobs.filter((j) => !j.app_status && j.autofill && !j.excludes_you.length).slice(0, TOP_N),
     [jobs],
   );
 
@@ -165,7 +169,7 @@ export default function Jobs() {
     } catch (e) { setErr((e as Error).message); }
   }
 
-  const hasFilters = q || category !== defaults.category || remote || risky !== defaults.risky || !usOnly || levels.length || minScore !== 0.5;
+  const hasFilters = q || category !== defaults.category || remote || risky !== defaults.risky || !usOnly || levels.length || minScore !== 0.5 || showOut;
 
   return (
     <div className="jobs-layout">
@@ -219,8 +223,12 @@ export default function Jobs() {
           <button type="button" className={`chip${remote ? " on" : ""}`} aria-pressed={remote} onClick={() => setRemote(!remote)}>Remote</button>
           <button type="button" className={`chip${risky ? " on" : ""}`} aria-pressed={risky} onClick={() => setRisky(!risky)}
             title="Include labs whose roles need a security clearance (usually US citizens only)">Clearance-gated</button>
+          {hasBlocks && (
+            <button type="button" className={`chip${showOut ? " on" : ""}`} aria-pressed={showOut} onClick={() => setShowOut(!showOut)}
+              title="Also show postings whose stated restrictions (no sponsorship, citizens only, clearance) rule you out; they're marked ✕">Show ruled-out</button>
+          )}
           {hasFilters && (
-            <button type="button" className="chip-clear" onClick={() => { setQ(""); setCategory(defaults.category); setRemote(false); setRisky(defaults.risky); setUsOnly(true); setLevels([]); setMinScore(0.5); }}>
+            <button type="button" className="chip-clear" onClick={() => { setQ(""); setCategory(defaults.category); setRemote(false); setRisky(defaults.risky); setUsOnly(true); setLevels([]); setMinScore(0.5); setShowOut(false); }}>
               Clear all
             </button>
           )}
@@ -323,6 +331,15 @@ function Monogram({ name, category }: { name: string; category: string }) {
 }
 
 function ApplyButton({ j, onApply }: { j: Job; onApply: () => void }) {
+  if (!j.app_status && j.excludes_you.length) {
+    // The agent refuses these (autofill.prepare); say so instead of offering it.
+    return (
+      <a className="btn" href={j.url} target="_blank" rel="noreferrer"
+        title="This posting's stated restrictions rule you out, based on your work-authorization answers, so the agent won't apply. Opens the posting.">
+        Rules you out ↗
+      </a>
+    );
+  }
   if (j.app_status) {
     return (
       <Link className="btn" href={`/queue/${j.id}`}>
@@ -367,13 +384,12 @@ function JobCard({ j, tailor, onApply, onPass, onTailor, profile }: {
         <a href={j.url} target="_blank" rel="noreferrer">{j.title}</a>
       </h2>
 
-      <div className="job-tags">
-        {j.cap_exempt
-          ? <span className="tag ok">Cap-exempt</span>
-          : j.lca ? <span className="tag cat">Sponsors H-1B</span> : null}
-        {j.clearance && <span className="tag warn">Clearance</span>}
-        {j.tags.map((t) => <span className="tag" key={t}>{t}</span>)}
-      </div>
+      <WorkAuth signals={j.signals} excludesYou={j.excludes_you} lca={j.lca} capExempt={j.cap_exempt} clearanceLab={j.clearance} />
+      {j.tags.length > 0 && (
+        <div className="job-tags">
+          {j.tags.map((t) => <span className="tag" key={t}>{t}</span>)}
+        </div>
+      )}
 
       <div className="job-links">
         <button type="button" className="linkish" onClick={onTailor} disabled={tailor === "loading"}>
@@ -422,7 +438,7 @@ function JobList({ jobs, onApply, onPass }: { jobs: Job[]; onApply: (id: number)
               </td>
               <td>
                 <Link href={`/company/${j.employer_slug}`} className="link">{j.employer}</Link>
-                <div className="sub2">{j.cap_exempt ? "Cap-exempt" : j.lca ? "Sponsors H-1B" : ""}</div>
+                <WorkAuth compact signals={j.signals} excludesYou={j.excludes_you} lca={j.lca} capExempt={j.cap_exempt} clearanceLab={j.clearance} />
               </td>
               <td className="sub2">{j.location || "—"}{j.remote ? " · remote" : ""}</td>
               <td className="sub2">{ago(j.posted_at, j.posted_on)}</td>

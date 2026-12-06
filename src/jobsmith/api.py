@@ -13,7 +13,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, BackgroundTasks, Request
 from fastapi.responses import FileResponse, JSONResponse
-from sqlalchemy import case, func
+from sqlalchemy import case, func, true
 
 from . import connectors, eligibility, factgen
 from . import profile as profile_mod
@@ -268,7 +268,7 @@ _REPEAT_PENALTY = 0.04
 def jobs(q: str = "", min_score: float = 0.35, category: str = "", remote: bool = False,
          include_risky: bool | None = None, sort: str = "relevance", limit: int = 100,
          include_hidden: bool = False, us_only: bool = True, profile: str | None = None,
-         levels: str = ""):
+         levels: str = "", include_excluded: bool = False):
     pid = profile or profile_mod.default_id()
     with session() as s:
         # The selected profile's match, falling back to `relevance` for rows
@@ -276,7 +276,9 @@ def jobs(q: str = "", min_score: float = 0.35, category: str = "", remote: bool 
         rel = func.coalesce(Job.scores[pid].as_float(), Job.relevance) if pid else Job.relevance
         query = (
             s.query(Job, rel.label("match")).join(Employer)
-            .filter(eligibility.eligible(), rel >= min_score, job_is_open())
+            # `include_excluded` shows postings whose restrictions rule this
+            # user out, labeled as such, for when they want to see them anyway.
+            .filter(true() if include_excluded else eligibility.eligible(), rel >= min_score, job_is_open())
         )
         if not include_hidden:
             query = query.filter(Job.hidden.isnot(True))
@@ -322,9 +324,15 @@ def jobs(q: str = "", min_score: float = 0.35, category: str = "", remote: bool 
         rows = rows[:limit]
 
         applied = {a.job_id: a.status for a in s.query(Application).all()}
+        blocked = eligibility.blocked_reasons()
         return [
             {
                 "id": j.id, "title": j.title, "employer": j.employer.name,
+                # What the posting says about work authorization, and which of
+                # those statements rule this user out (shown, not just hidden,
+                # when the user has widened the filters).
+                "signals": j.signals or [],
+                "excludes_you": eligibility.excluding_signals(j.signals, blocked),
                 "employer_slug": j.employer.slug, "category": j.employer.exempt_category,
                 "cap_exempt": j.employer.exempt_category in CAP_EXEMPT,
                 "location": j.location, "remote": j.remote, "relevance": round(match[j.id], 2),
@@ -533,7 +541,20 @@ def company(slug: str):
             .filter(eligibility.eligible())
             .order_by(Job.relevance.desc().nullslast()).all()
         )
+        # What this company's open postings say about work authorization,
+        # across all of them (not only those shown to this user).
+        # job_is_open() refers to the employer row, so join it explicitly (an
+        # implicit reference cross-joins every employer).
+        open_rows = (s.query(Job.signals).join(Employer)
+                     .filter(Job.employer_id == e.id, job_is_open(), Job.description.isnot(None)).all())
+        tally: dict[str, int] = {}
+        for (sig,) in open_rows:
+            for code in sig or []:
+                tally[code] = tally.get(code, 0) + 1
+        blocked = eligibility.blocked_reasons()
         return {
+            "work_auth": {"postings": len(open_rows), "signals": tally,
+                          "excludes_you": eligibility.excluding_signals(list(tally), blocked)},
             "employer": {
                 "slug": e.slug, "name": e.name, "category": e.exempt_category,
                 "cap_exempt": e.exempt_category in CAP_EXEMPT,
@@ -545,7 +566,8 @@ def company(slug: str):
             },
             "matched_jobs": [
                 {"id": j.id, "title": j.title, "location": j.location, "remote": j.remote,
-                 "relevance": round(j.relevance or 0, 2), "posted_on": j.posted_on, "url": j.url}
+                 "relevance": round(j.relevance or 0, 2), "posted_on": j.posted_on, "url": j.url,
+                 "signals": j.signals or []}
                 for j in jobs
             ],
         }
