@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for helping. capexempt is a Python 3.12 / FastAPI / SQLAlchemy backend on
+Thanks for helping. jobsmith is a Python 3.12 / FastAPI / SQLAlchemy backend on
 Postgres + pgvector, a Next.js 14 dashboard, and one connector per job platform, all run in
 Docker. `README.md` explains how it works and why; read the "How it works" and "Coverage"
 sections before changing discovery or a connector.
@@ -9,10 +9,10 @@ sections before changing discovery or a connector.
 
 ```bash
 docker compose up -d --build
-docker compose run --rm app capex --help
+docker compose run --rm app jobsmith --help
 ```
 
-- **Everything runs in Docker.** Backend commands: `docker compose run --rm app capex <cmd>`
+- **Everything runs in Docker.** Backend commands: `docker compose run --rm app jobsmith <cmd>`
   or `... python -c "..."`. The API (`web`) reloads on save; the dashboard (`dashboard`)
   hot-reloads. Don't install or run the Python or Node code on your host.
 - **No migration tool.** A new column goes in the SQLAlchemy model *and* in `_ADDED_COLUMNS`
@@ -29,7 +29,7 @@ won't be merged.
 - **Verify the real API before writing a parser.** Probe a live site and read the actual
   response; never code a connector against a guessed schema. Prefer documented JSON APIs,
   then sitemaps and JSON-LD, and drive a browser only when there is nothing else.
-- **Obey robots.txt** (with `capexempt.robots.Robots`, not `urllib.robotparser`), send the
+- **Obey robots.txt** (with `jobsmith.robots.Robots`, not `urllib.robotparser`), send the
   honest user agent, pace requests, and treat a 429 or a bot check as a refusal: back off,
   never work around it. No CAPTCHA solving, no proxy rotation, no browser-impersonating
   user agents.
@@ -52,8 +52,8 @@ the commands you ran and their real output in the pull request:
 - Dashboard: load the page (Playwright from the `app` container against
   `http://dashboard:3000` works) and check for zero console errors.
 
-Use a throwaway database for anything that writes (`CREATE DATABASE capex_test`, then
-`-e DATABASE_URL=postgresql+psycopg://capex:capex@db:5432/capex_test`).
+Use a throwaway database for anything that writes (`CREATE DATABASE jobsmith_test`, then
+`-e DATABASE_URL=postgresql+psycopg://jobsmith:jobsmith@db:5432/jobsmith_test`).
 
 ## Pull requests
 

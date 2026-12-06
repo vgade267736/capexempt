@@ -2,17 +2,17 @@ services:
   db:
     image: pgvector/pgvector:pg16
     environment:
-      POSTGRES_USER: capex
-      POSTGRES_PASSWORD: capex
-      POSTGRES_DB: capex
+      POSTGRES_USER: jobsmith
+      POSTGRES_PASSWORD: jobsmith
+      POSTGRES_DB: jobsmith
     ports:
       # Host-side port only (containers use db:5432). 5432 and 5433 are both
       # commonly taken by host Postgres installs (Homebrew, the EDB installer).
-      - "127.0.0.1:${CAPEX_DB_PORT:-5434}:5432"
+      - "127.0.0.1:${JOBSMITH_DB_PORT:-5434}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U capex -d capex"]
+      test: ["CMD-SHELL", "pg_isready -U jobsmith -d jobsmith"]
       interval: 3s
       timeout: 3s
       retries: 20
@@ -23,14 +23,14 @@ services:
       db:
         condition: service_healthy
     environment:
-      DATABASE_URL: postgresql+psycopg://capex:capex@db:5432/capex
+      DATABASE_URL: postgresql+psycopg://jobsmith:jobsmith@db:5432/jobsmith
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
     volumes:
       - ./src:/app/src
       - ./data:/app/data
       - ./out:/app/out
-    # Idle by default; drive it with `docker compose run --rm app capex <cmd>`
+    # Idle by default; drive it with `docker compose run --rm app jobsmith <cmd>`
     command: ["sleep", "infinity"]
 
   web:
@@ -39,20 +39,20 @@ services:
       db:
         condition: service_healthy
     environment:
-      DATABASE_URL: postgresql+psycopg://capex:capex@db:5432/capex
+      DATABASE_URL: postgresql+psycopg://jobsmith:jobsmith@db:5432/jobsmith
       # Where the browser reaches the dashboard: Google sign-in returns here.
-      CAPEX_PUBLIC_URL: http://localhost:${CAPEX_PORT:-3000}
+      JOBSMITH_PUBLIC_URL: http://localhost:${JOBSMITH_PORT:-3000}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
     # Bound to this machine only: the app has no login, and it holds your
     # resume, applications and email. Don't expose it on a network.
     ports:
-      - "127.0.0.1:${CAPEX_API_PORT:-8000}:8000"
+      - "127.0.0.1:${JOBSMITH_API_PORT:-8000}:8000"
     volumes:
       - ./src:/app/src
       - ./data:/app/data
       - ./out:/app/out
-    command: ["uvicorn", "capexempt.web:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
+    command: ["uvicorn", "jobsmith.web:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
 
   dashboard:
     build: ./web
@@ -61,7 +61,7 @@ services:
     environment:
       API_URL: http://web:8000     # server-side proxy target for /api and /resume
     ports:
-      - "127.0.0.1:${CAPEX_PORT:-3000}:3000"
+      - "127.0.0.1:${JOBSMITH_PORT:-3000}:3000"
     volumes:
       - ./web:/app
       - /app/node_modules          # keep the image's installed deps

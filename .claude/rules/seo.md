@@ -1,6 +1,6 @@
 # SEO / web-quality rules
 
-capexempt is an internal, localhost dashboard today, so this is really
+jobsmith is an internal, localhost dashboard today, so this is really
 **front-end web quality** — the correctness/accessibility/performance work that
 also *is* SEO if a page is ever made public. Don't manufacture keyword or
 marketing work the project doesn't need.

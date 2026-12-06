@@ -93,7 +93,7 @@ def apply_to_job(job_id: int, profile_id: str | None = None) -> dict:
         "apply_url": url,
         "resume_path": str(pdf_path),
         "resume_url": f"/resume/{job_id}",
-        "bullets": len(selection["bullets"]),  # count, kept for `capex tailor`'s console output
+        "bullets": len(selection["bullets"]),  # count, kept for `jobsmith tailor`'s console output
         "bullet_list": [
             {"fact_id": b["fact_id"], "rephrased": b["rephrased"], "role_id": b["role_id"]}
             for b in selection["bullets"]

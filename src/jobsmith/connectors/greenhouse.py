@@ -10,7 +10,7 @@ from collections.abc import Callable
 
 from .base import Connector, RawJob, html_to_text
 
-UA = {"User-Agent": "capexempt/0.1", "Accept": "application/json"}
+UA = {"User-Agent": "jobsmith/0.1", "Accept": "application/json"}
 
 
 class GreenhouseConnector(Connector):

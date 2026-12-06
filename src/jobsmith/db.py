@@ -21,7 +21,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, sessionmaker
 
 DATABASE_URL = os.environ.get(
-    "DATABASE_URL", "postgresql+psycopg://capex:capex@localhost:5434/capex"
+    "DATABASE_URL", "postgresql+psycopg://jobsmith:jobsmith@localhost:5434/jobsmith"
 )
 
 # Dimensions for voyage-3 / text-embedding-3-small style models.
@@ -56,8 +56,8 @@ class Employer(Base):
     lat: Mapped[float | None] = mapped_column(Float)
     lng: Mapped[float | None] = mapped_column(Float)
 
-    # From DOL LCA disclosure data (`capex import-lca`); `domain` comes from
-    # the seed overlay or `capex domains`, since DOL publishes no websites.
+    # From DOL LCA disclosure data (`jobsmith import-lca`); `domain` comes from
+    # the seed overlay or `jobsmith domains`, since DOL publishes no websites.
     fein: Mapped[str | None] = mapped_column(String(20))
     domain: Mapped[str | None] = mapped_column(String(200), index=True)
     naics: Mapped[str | None] = mapped_column(String(10))
@@ -89,6 +89,9 @@ class Employer(Base):
     ats_verified_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
 
     notes: Mapped[str | None] = mapped_column(Text)
+    # Progress of a company the user added (finding its job board), shown
+    # on the Employers page until it is crawlable.
+    setup_note: Mapped[str | None] = mapped_column(String(300))
     # When this employer's board was last crawled, so autopilot can re-crawl
     # fast boards hourly and slow (Workday) ones daily.
     last_crawled_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
@@ -243,6 +246,7 @@ Session = sessionmaker()
 # (table, column, SQL type) for every column added after the first release.
 # Add new ones here alongside the model change.
 _ADDED_COLUMNS = [
+    ("employers", "setup_note", "VARCHAR(300)"),
     ("inbox_messages", "body", "TEXT"),
     ("inbox_messages", "to_addr", "VARCHAR(300)"),
     ("inbox_messages", "company", "VARCHAR(300)"),

@@ -1,13 +1,17 @@
 "use client";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { CATEGORY_LABEL, CATEGORY_COLOR, CATEGORY_FILTERS, getJSON, fmt } from "../lib";
+import { CATEGORY_LABEL, CATEGORY_COLOR, CATEGORY_FILTERS, getJSON, postJSON, fmt } from "../lib";
 
 type Emp = {
   slug: string; name: string; category: string; state: string | null; city: string | null;
   lca: number | null; median_wage: number | null; ats: string | null;
   verified: boolean; clearance: boolean; confidence: number; jobs: number;
+  added_by_you: boolean; setup_note: string | null;
 };
+
+// A company's setup is still running while its note says so.
+const SETTING_UP = /^(Waiting|Looking|Found .* fetching)/;
 type Facets = { states: string[]; cities: Record<string, string[]> };
 
 export default function Employers() {
@@ -21,6 +25,7 @@ export default function Employers() {
   const [state, setState] = useState("");
   const [city, setCity] = useState("");
   const [category, setCategory] = useState("");
+  const [reload, setReload] = useState(0);
 
   // Load the state/city options once.
   useEffect(() => { getJSON<Facets>("/api/employer_facets").then(setFacets); }, []);
@@ -41,7 +46,15 @@ export default function Employers() {
     if (city) p.set("city", city);
     if (category) p.set("category", category);
     getJSON<Emp[]>(`/api/employers?${p.toString()}`).then((d) => { setRows(d); setLoading(false); });
-  }, [onlyVerified, debouncedQ, state, city, category]);
+  }, [onlyVerified, debouncedQ, state, city, category, reload]);
+
+  // While an added company is being set up, refresh to show its progress.
+  const busy = rows.some((r) => r.added_by_you && r.setup_note && SETTING_UP.test(r.setup_note));
+  useEffect(() => {
+    if (!busy) return;
+    const t = setInterval(() => setReload((n) => n + 1), 3000);
+    return () => clearInterval(t);
+  }, [busy]);
 
   const hasFilters = q || state || city || onlyVerified || category;
 
@@ -49,10 +62,12 @@ export default function Employers() {
     <>
       <div className="head">
         <div>
-          <h1>Employer registry</h1>
-          <p>H-1B sponsors ranked by LCA filings, which shows how much they actually sponsor. Cap-exempt employers skip the lottery. That classification is our inference, not a USCIS ruling.</p>
+          <h1>Companies</h1>
+          <p>The companies whose jobs you see. Add any company and jobsmith finds its job board. If you imported H-1B data, sponsors show how often they file, and cap-exempt employers (no lottery) are flagged; that classification is an inference, not a USCIS ruling.</p>
         </div>
       </div>
+
+      <AddCompany onAdded={() => setReload((n) => n + 1)} />
 
       <div className="toolbar">
         <input
@@ -103,9 +118,16 @@ export default function Employers() {
                 <td>
                   <div style={{ fontWeight: 550, display: "flex", alignItems: "center", gap: 8 }}>
                     <Link href={`/company/${e.slug}`} className="link">{e.name}</Link>
+                    {e.added_by_you && <span className="tag">added by you</span>}
                     {e.clearance && <span className="tag warn">clearance</span>}
                   </div>
                   <div className="sub2">{[e.city, e.state].filter(Boolean).join(", ")}</div>
+                  {e.added_by_you && e.setup_note && !e.verified && (
+                    <div className="sub2" role="status">
+                      {SETTING_UP.test(e.setup_note) && <span className="spinner" />}{e.setup_note}
+                      {!SETTING_UP.test(e.setup_note) && <RetrySetup slug={e.slug} onStarted={() => setReload((n) => n + 1)} />}
+                    </div>
+                  )}
                 </td>
                 <td>
                   <span className="tag cat" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
@@ -115,7 +137,7 @@ export default function Employers() {
                 </td>
                 <td className="num">{fmt(e.lca)}</td>
                 <td className="num">{e.median_wage ? `$${e.median_wage.toLocaleString()}` : "—"}</td>
-                <td>{e.verified ? <span className="tag ok">{e.ats}</span> : <span className="sub2">—</span>}</td>
+                <td>{e.verified ? <span className="tag ok">{e.ats}</span> : <span className="sub2">{e.added_by_you && e.setup_note && SETTING_UP.test(e.setup_note) ? "searching…" : "—"}</span>}</td>
                 <td className="num">{e.jobs || "—"}</td>
               </tr>
             ))}
@@ -125,4 +147,50 @@ export default function Employers() {
       </div>
     </>
   );
+}
+
+function AddCompany({ onAdded }: { onAdded: () => void }) {
+  const [name, setName] = useState("");
+  const [url, setUrl] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+  const [err, setErr] = useState("");
+
+  async function add(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true); setErr(""); setMsg("");
+    try {
+      const r = await postJSON<{ slug: string; created: boolean }>("/api/employers", { name, url: url || undefined });
+      setMsg(r.created ? `Added ${name}. Looking for its job board…` : `${name} is already here; looking for its job board again.`);
+      setName(""); setUrl("");
+      onAdded();
+    } catch (e2) { setErr((e2 as Error).message); }
+    setBusy(false);
+  }
+
+  return (
+    <form className="card add-company" onSubmit={add} style={{ marginBottom: 14 }}>
+      <h3>Add a company</h3>
+      <p className="cap">Any company, sponsor or not. jobsmith looks for its Greenhouse, Lever, Ashby, Workday or other job board, checks it really is theirs, and fetches the jobs. A careers page URL helps when the name alone isn&apos;t enough.</p>
+      <div className="toolbar" style={{ marginBottom: 0 }}>
+        <input type="text" aria-label="Company name" placeholder="Company name, e.g. Stripe" value={name} onChange={(e) => setName(e.target.value)} required />
+        <input type="text" aria-label="Careers page URL (optional)" placeholder="Careers page URL (optional)" value={url} onChange={(e) => setUrl(e.target.value)} style={{ minWidth: 280 }} />
+        <button className="btn primary" type="submit" disabled={busy || !name.trim()}>{busy ? "Adding…" : "Add company"}</button>
+        {msg && <span className="sub2" role="status">{msg}</span>}
+      </div>
+      {err && <div className="banner" role="alert" style={{ marginTop: 10 }}>{err}</div>}
+    </form>
+  );
+}
+
+function RetrySetup({ slug, onStarted }: { slug: string; onStarted: () => void }) {
+  const [busy, setBusy] = useState(false);
+  async function retry() {
+    const url = window.prompt("Careers page URL for this company (optional; leave empty to search again with a browser):") ?? null;
+    if (url === null) return;
+    setBusy(true);
+    try { await postJSON(`/api/employers/${slug}/setup`, { url: url.trim() || undefined, deep: true }); onStarted(); }
+    finally { setBusy(false); }
+  }
+  return <button type="button" className="chip-clear" onClick={retry} disabled={busy}>Try again</button>;
 }

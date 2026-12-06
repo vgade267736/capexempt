@@ -12,9 +12,10 @@ from fastapi.templating import Jinja2Templates
 from pathlib import Path
 from sqlalchemy import func
 
+from . import eligibility
 from .db import Application, Employer, Job, init_db, session
 
-app = FastAPI(title="capexempt")
+app = FastAPI(title="jobsmith")
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 
 from .api import router as api_router  # noqa: E402
@@ -48,7 +49,7 @@ def feed(
         query = (
             s.query(Job)
             .join(Employer)
-            .filter(Job.disqualified.is_(None), Job.relevance >= min_score)
+            .filter(eligibility.eligible(), Job.relevance >= min_score)
         )
         if q:
             query = query.filter(Job.title.ilike(f"%{q}%"))
@@ -66,7 +67,7 @@ def feed(
             "employers": s.query(Employer).count(),
             "verified": s.query(Employer).filter(Employer.ats_verified_at.isnot(None)).count(),
             "jobs": s.query(Job).count(),
-            "disqualified": s.query(Job).filter(Job.disqualified.isnot(None)).count(),
+            "disqualified": s.query(Job).filter(~eligibility.eligible()).count(),
         }
         cats = [c for (c,) in s.query(Employer.exempt_category).distinct()]
 

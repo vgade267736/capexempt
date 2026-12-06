@@ -14,7 +14,7 @@ import httpx
 
 from .base import Connector, RawJob
 
-UA = {"User-Agent": "capexempt/0.1", "Accept": "application/json"}
+UA = {"User-Agent": "jobsmith/0.1", "Accept": "application/json"}
 API = "https://api.ashbyhq.com/posting-api/job-board/{org}"
 
 

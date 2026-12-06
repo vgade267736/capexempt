@@ -103,13 +103,14 @@ def title_prescreen(title: str) -> bool:
 
 
 def disqualify(text: str | None) -> str | None:
+    """Every hard restriction the posting states, "; "-joined: a posting can
+    rule out both sponsorship and non-citizens, and which one matters depends
+    on the user (see eligibility.py)."""
     if not text:
         return None
     low = text.lower()
-    for pattern, reason in DISQUALIFIERS:
-        if re.search(pattern, low):
-            return reason
-    return None
+    found = [reason for pattern, reason in DISQUALIFIERS if re.search(pattern, low)]
+    return "; ".join(dict.fromkeys(found))[:200] or None
 
 
 def score(title: str, description: str | None) -> tuple[float, list[str]]:

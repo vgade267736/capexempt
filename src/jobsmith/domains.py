@@ -38,7 +38,7 @@ from bs4 import BeautifulSoup
 from .db import Employer, session
 from .robots import Robots
 
-UA = "capexempt/0.1 (open-source job-search tool)"
+UA = "jobsmith/0.1 (open-source job-search tool)"
 _LEGAL = {"inc", "llc", "llp", "lp", "pllc", "pc", "corp", "corporation", "co", "company", "ltd", "limited", "plc",
           "us", "usa", "na", "the", "of", "and", "for", "at", "in", "on", "dba", "group", "holdings", "services"}
 _GENERIC = {"university", "college", "institute", "school", "center", "centre", "hospital", "health", "medical",

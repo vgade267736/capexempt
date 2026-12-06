@@ -15,7 +15,7 @@ from fastapi import APIRouter, BackgroundTasks, Request
 from fastapi.responses import FileResponse, JSONResponse
 from sqlalchemy import case, func
 
-from . import connectors, factgen
+from . import connectors, eligibility, factgen
 from . import profile as profile_mod
 from . import resume_import
 from . import settings as settings_mod
@@ -28,9 +28,11 @@ CATEGORIES = CAP_EXEMPT + ["cap_subject", "unknown"]
 
 
 def _by_category(query, category: str):
-    """`category` is one exemption category, or `cap_exempt` for any of the
-    four exempt prongs, which is how the general job feed narrows back to the
-    lottery-free employers."""
+    """`category` narrows the feed by H-1B status: `sponsors` (the employer
+    has filed H-1B LCAs), `cap_exempt` (any of the four lottery-free prongs),
+    or one exemption category. Empty means every company."""
+    if category == "sponsors":
+        return query.filter(Employer.lca_count > 0)
     if category == "cap_exempt":
         return query.filter(Employer.exempt_category.in_(CAP_EXEMPT))
     if category:
@@ -52,8 +54,11 @@ def overview():
         employers = s.query(Employer).count()
         crawlable = s.query(Employer).filter(Employer.ats_verified_at.isnot(None)).count()
         jobs = s.query(Job).count()
-        disqualified = s.query(Job).filter(Job.disqualified.isnot(None)).count()
-        surfaced = s.query(Job).filter(Job.disqualified.is_(None), Job.relevance >= 0.35).count()
+        ok = eligibility.eligible()
+        # Postings whose stated restrictions (no sponsorship, citizens only)
+        # exclude this user, per their own work-authorization answers.
+        disqualified = s.query(Job).filter(~ok).count()
+        surfaced = s.query(Job).filter(ok, Job.relevance >= 0.35).count()
         apps = s.query(Application).count()
 
         by_category = []
@@ -82,7 +87,7 @@ def overview():
         buckets = [(0.35, 0.5), (0.5, 0.65), (0.65, 0.8), (0.8, 0.9), (0.9, 1.01)]
         relevance = []
         for lo, hi in buckets:
-            c = s.query(Job).filter(Job.disqualified.is_(None), Job.relevance >= lo, Job.relevance < hi).count()
+            c = s.query(Job).filter(ok, Job.relevance >= lo, Job.relevance < hi).count()
             relevance.append({"bucket": f"{lo:.2f}", "lo": lo, "hi": hi, "count": c})
 
         app_status = [
@@ -94,7 +99,7 @@ def overview():
         top = (
             s.query(Employer, func.count(Job.id).label("n"))
             .join(Job)
-            .filter(Job.disqualified.is_(None), Job.relevance >= 0.35)
+            .filter(ok, Job.relevance >= 0.35)
             .group_by(Employer.id).order_by(func.count(Job.id).desc()).limit(8).all()
         )
         top_employers = [{"slug": e.slug, "name": e.name, "jobs": n, "category": e.exempt_category} for e, n in top]
@@ -261,7 +266,7 @@ _REPEAT_PENALTY = 0.04
 
 @router.get("/jobs")
 def jobs(q: str = "", min_score: float = 0.35, category: str = "", remote: bool = False,
-         include_risky: bool = False, sort: str = "relevance", limit: int = 100,
+         include_risky: bool | None = None, sort: str = "relevance", limit: int = 100,
          include_hidden: bool = False, us_only: bool = True, profile: str | None = None,
          levels: str = ""):
     pid = profile or profile_mod.default_id()
@@ -271,7 +276,7 @@ def jobs(q: str = "", min_score: float = 0.35, category: str = "", remote: bool 
         rel = func.coalesce(Job.scores[pid].as_float(), Job.relevance) if pid else Job.relevance
         query = (
             s.query(Job, rel.label("match")).join(Employer)
-            .filter(Job.disqualified.is_(None), rel >= min_score, job_is_open())
+            .filter(eligibility.eligible(), rel >= min_score, job_is_open())
         )
         if not include_hidden:
             query = query.filter(Job.hidden.isnot(True))
@@ -280,6 +285,10 @@ def jobs(q: str = "", min_score: float = 0.35, category: str = "", remote: bool 
         query = _by_category(query, category)
         if remote:
             query = query.filter(Job.remote.is_(True))
+        # Clearance-gated labs: shown by default only to users that citizens-only
+        # restrictions don't exclude.
+        if include_risky is None:
+            include_risky = "US citizens only" not in eligibility.blocked_reasons()
         if not include_risky:
             query = query.filter(Employer.citizenship_risk.is_(False))
 
@@ -417,10 +426,13 @@ def employers(
         if q:
             like = f"%{q.strip()}%"
             query = query.filter(Employer.name.ilike(like) | Employer.city.ilike(like))
-        rows = query.order_by(Employer.lca_count.desc().nullslast()).limit(limit).all()
+        # Companies the user added come first: they're the ones they care about.
+        rows = (query.order_by((Employer.source == "user").desc(), Employer.lca_count.desc().nullslast(), Employer.name)
+                .limit(limit).all())
         return [
             {
                 "slug": e.slug, "name": e.name, "category": e.exempt_category,
+                "added_by_you": e.source == "user", "setup_note": e.setup_note,
                 "cap_exempt": e.exempt_category in CAP_EXEMPT,
                 "state": e.state, "city": e.city, "lca": e.lca_count,
                 "median_wage": e.lca_median_wage, "ats": e.ats,
@@ -429,6 +441,39 @@ def employers(
             }
             for e, n in rows
         ]
+
+
+@router.post("/employers")
+def add_employer(body: dict, background: BackgroundTasks):
+    """Add any company by name (and optionally its careers URL), then find its
+    job board and fetch its jobs in the background."""
+    from . import companies
+
+    try:
+        c = companies.add(body.get("name") or "", body.get("url"))
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    background.add_task(_bg, companies.setup, c["id"], bool(body.get("deep")))
+    return c
+
+
+@router.post("/employers/{slug}/setup")
+def setup_employer(slug: str, body: dict, background: BackgroundTasks):
+    """Look for a company's job board again (optionally with a browser, or a
+    newly given careers URL)."""
+    from . import companies
+
+    with session() as s:
+        e = s.query(Employer).filter_by(slug=slug).one_or_none()
+        if e is None:
+            return JSONResponse({"error": "no such company"}, status_code=404)
+        if body.get("url"):
+            companies.add(e.name, body["url"])
+        e.setup_note = "Waiting to find its job board"
+        s.commit()
+        emp_id = e.id
+    background.add_task(_bg, companies.setup, emp_id, bool(body.get("deep")))
+    return {"ok": True}
 
 
 @router.get("/employer_facets")
@@ -458,7 +503,7 @@ def map_points(only_verified: bool = False, category: str = ""):
     with session() as s:
         q = (
             s.query(Employer, func.count(Job.id).label("n"))
-            .outerjoin(Job, (Job.employer_id == Employer.id) & (Job.disqualified.is_(None)))
+            .outerjoin(Job, (Job.employer_id == Employer.id) & eligibility.eligible())
             .filter(Employer.state.isnot(None))
             .group_by(Employer.id)
         )
@@ -485,7 +530,7 @@ def company(slug: str):
             return {"error": "not found"}
         jobs = (
             s.query(Job).filter_by(employer_id=e.id)
-            .filter(Job.disqualified.is_(None))
+            .filter(eligibility.eligible())
             .order_by(Job.relevance.desc().nullslast()).all()
         )
         return {
@@ -929,6 +974,10 @@ def get_candidate():
     return {k: c.get(k) or {} for k in profile_mod.SHARED_KEYS} | {
         "onboarded": bool(c.get("onboarded")),
         "has_profile": not profile_mod.using_example(),
+        # What the work-authorization answers rule out; the feed's sponsor
+        # filter and clearance toggle start from this.
+        "eligibility": {"needs_sponsorship": eligibility.needs_sponsorship(c.get("application_answers") or {}),
+                        "blocks": sorted(eligibility.blocked_reasons(c.get("application_answers") or {}))},
     }
 
 
@@ -1246,7 +1295,7 @@ def cover_letter_preview(body: dict, profile: str | None = None):
             j = s.get(Job, int(body["job_id"]))
         else:
             rel = func.coalesce(Job.scores[pid].as_float(), Job.relevance) if pid else Job.relevance
-            j = (s.query(Job).join(Employer).filter(Job.disqualified.is_(None), job_is_open(), Job.description.isnot(None))
+            j = (s.query(Job).join(Employer).filter(eligibility.eligible(), job_is_open(), Job.description.isnot(None))
                  .order_by(rel.desc()).first())
         if j is None:
             return JSONResponse({"error": "no job to preview against"}, status_code=404)

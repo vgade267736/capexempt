@@ -14,7 +14,7 @@
 # These are kept in the registry but ranked down — some open (non-cleared)
 # research roles do exist.
 #
-# `ats.candidates` are guesses. Run `capex discover` to probe and verify them;
+# `ats.candidates` are guesses. Run `jobsmith discover` to probe and verify them;
 # verified endpoints are written back to the DB.
 
 employers:

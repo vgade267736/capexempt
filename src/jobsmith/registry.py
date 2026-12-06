@@ -1,9 +1,9 @@
 """Employer registry: merge sources, then resolve each employer's ATS endpoint.
 
 Two sources, deliberately layered:
-  - DOL LCA disclosure data (`capex import-lca`): every H-1B sponsor's filing
+  - DOL LCA disclosure data (`jobsmith import-lca`): every H-1B sponsor's filing
     counts, wages and NAICS code. Breadth + proof they actually sponsor.
-  - data/employers.yaml (`capex seed`): a hand-curated overlay carrying the
+  - data/employers.yaml (`jobsmith seed`): a hand-curated overlay carrying the
     things that data has no idea about — verified ATS endpoints and the
     citizenship_risk flag for clearance-gated labs.
 

@@ -52,6 +52,6 @@ class Budget:
             self.rate = max(self.floor, self.rate / 2)
 
 
-# CAPEX_WORKDAY_PACE > 1 slows the starting rate (pace 4 = a quarter).
-_pace = float(os.environ.get("CAPEX_WORKDAY_PACE", "1") or 1)
+# JOBSMITH_WORKDAY_PACE > 1 slows the starting rate (pace 4 = a quarter).
+_pace = float(os.environ.get("JOBSMITH_WORKDAY_PACE", "1") or 1)
 WORKDAY = Budget(rate=3.0 / _pace, floor=0.5 / _pace, ceiling=6.0 / _pace)

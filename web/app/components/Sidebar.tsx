@@ -7,7 +7,7 @@ const NAV = [
   { href: "/", label: "Overview", ic: "◧" },
   { href: "/jobs", label: "Jobs", ic: "▤" },
   { href: "/map", label: "Map", ic: "◎" },
-  { href: "/employers", label: "Employers", ic: "▣" },
+  { href: "/employers", label: "Companies", ic: "▣" },
   { href: "/profile", label: "Profile", ic: "✎" },
   { href: "/tailor", label: "Tailor to JD", ic: "✦" },
   { href: "/queue", label: "Applications", ic: "◈" },
@@ -44,8 +44,8 @@ export function Sidebar() {
 
   return (
     <aside className="sidebar">
-      <div className="brand"><span className="dot" />capexempt</div>
-      <p className="brand-sub">H-1B sponsor jobs</p>
+      <div className="brand"><span className="dot" />jobsmith</div>
+      <p className="brand-sub">Automated job applications</p>
       <nav className="nav">
         {NAV.map((n) => (
           <Link key={n.href} href={n.href} className={path === n.href || (n.href !== "/" && path.startsWith(n.href + "/")) ? "on" : ""}>

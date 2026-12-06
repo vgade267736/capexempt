@@ -17,7 +17,7 @@
   merged.
 
 ## CLI & commands
-- New `capex` subcommands get a one-line Typer help string that says what they do.
+- New `jobsmith` subcommands get a one-line Typer help string that says what they do.
 - Keep the Quick-start block in the README runnable and in the right order.
 
 ## Status honesty

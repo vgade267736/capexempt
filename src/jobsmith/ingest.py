@@ -305,7 +305,8 @@ def fill_description(job: Job, s, ms: list[Matcher] | None = None, default_id: s
 
 def rescore_all(batch: int = 500) -> int:
     """Re-score every stored posting against the current profiles (after a
-    profile's targets or skills change). Pure CPU, no network."""
+    profile's targets or skills change) and re-read its stated restrictions.
+    Pure CPU, no network."""
     ms, default_id = matchers(), profile_mod.default_id()
     n = 0
     with session() as s:
@@ -313,6 +314,10 @@ def rescore_all(batch: int = 500) -> int:
         for start in range(0, len(ids), batch):
             for job in s.query(Job).filter(Job.id.in_(ids[start:start + batch])):
                 apply_scores(job, ms, default_id)
+                # Restrictions are re-read too, so a change to the rules in
+                # relevance.DISQUALIFIERS reaches postings already stored.
+                if job.description:
+                    job.disqualified = disqualify(job.description)
                 n += 1
             s.commit()
     return n

@@ -24,7 +24,7 @@ export default function MapPage() {
       <div className="head">
         <div>
           <h1>Map</h1>
-          <p>H-1B sponsors across the US, colored by whether they are cap-exempt. Large dots have a live job board. Click any dot to see its openings.</p>
+          <p>The companies you track across the US, colored by H-1B status where known. Large dots have a live job board. Click any dot to see its openings.</p>
         </div>
       </div>
 

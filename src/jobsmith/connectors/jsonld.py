@@ -35,7 +35,7 @@ from bs4 import BeautifulSoup
 from ..robots import Robots
 from .base import Connector, Postings, RawJob, html_to_text
 
-UA = "capexempt/0.1 (personal job-search tool)"
+UA = "jobsmith/0.1 (personal job-search tool)"
 HEADERS = {"User-Agent": UA, "Accept": "text/html,application/xhtml+xml,application/xml"}
 MAX_PAGES = 300          # job pages read per site per crawl
 MAX_SITEMAPS = 25        # sitemap files followed (index -> children)

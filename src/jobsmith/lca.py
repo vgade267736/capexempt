@@ -9,7 +9,7 @@ sponsors, how much, at what pay, and in which industry.
 
 dol.gov refuses automated clients (its CDN answers this tool with "Access
 Denied", robots.txt included), so the file is downloaded in a browser and
-passed in: `capex import-lca ~/Downloads/LCA_Disclosure_Data_FY2026_Q1.xlsx`.
+passed in: `jobsmith import-lca ~/Downloads/LCA_Disclosure_Data_FY2026_Q1.xlsx`.
 Several quarters can be passed at once; they are summed.
 
 Cap-exempt status is never in the data: it is decided per petition by USCIS.

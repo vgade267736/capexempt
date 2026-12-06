@@ -1,14 +1,16 @@
-# capexempt
+# jobsmith
 
-Find and apply to jobs at **H-1B sponsors**, with **cap-exempt** employers
-(universities, affiliated nonprofits, research institutes, national labs) flagged
-and filterable. An autofill agent fills real ATS forms and stops for review
-(or submits, if the user opted in). Python 3.12
+A self-hosted agent that finds jobs at **any companies the user chooses**, ranks
+them against their profile, and applies: an autofill agent fills real ATS forms
+and stops for review (or submits, if the user opted in). **H-1B sponsorship is one
+filter**, from optional DOL data, with cap-exempt employers (universities,
+research nonprofits, national labs) flagged. Hiding postings that rule the user
+out depends on their own work-authorization answers (`eligibility.py`). Python 3.12
 / FastAPI / SQLAlchemy on Postgres+pgvector, a Next.js 14 dashboard, and per-ATS
 connectors — all in Docker. See `README.md` for how it works and why.
 
 ## Working in this repo
-- **Everything runs in Docker.** Backend: `docker compose run --rm app capex <cmd>`
+- **Everything runs in Docker.** Backend: `docker compose run --rm app jobsmith <cmd>`
   or `... python -c "..."`. API = `web` (uvicorn `--reload`), UI = `dashboard`
   (`npm run dev`, hot-reload), data = `db`. Never run Python/npm on the host.
 - **No migration tool** — schema changes go in the model *and* an idempotent

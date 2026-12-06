@@ -1,9 +1,9 @@
 # Backend rules (Python / FastAPI / connectors)
 
-Applies to everything under `src/capexempt/`.
+Applies to everything under `src/jobsmith/`.
 
 ## Environment
-- Python 3.12, run **only** in Docker: `docker compose run --rm app capex <cmd>`
+- Python 3.12, run **only** in Docker: `docker compose run --rm app jobsmith <cmd>`
   or `... python -c "..."`. Never invoke on the host.
 - Dependencies are pinned in **both** `pyproject.toml` and the `Dockerfile`'s
   explicit `pip install` list — update both, then `docker compose build app`.
@@ -34,7 +34,7 @@ Applies to everything under `src/capexempt/`.
   closed-posting detection skips that crawl.
 - Never try to get past a bot check (raise, don't retry), and send an honest
   user agent. A 429 from the first request is a refusal too: leave that site out.
-- Check robots.txt with `capexempt.robots.Robots` (RFC 9309), never
+- Check robots.txt with `jobsmith.robots.Robots` (RFC 9309), never
   `urllib.robotparser`: it takes the first match, ignores wildcards and turns
   Google's `Disallow: /?` into `Disallow: /`.
 - A site read as sitemap + one page per posting should subclass

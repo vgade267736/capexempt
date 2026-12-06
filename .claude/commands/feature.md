@@ -14,7 +14,7 @@ Orchestrate the specialized subagents; don't do all the work inline.
    parallel agents in sync since each starts cold.
 
 2. **Fan out in parallel.** In a single turn, dispatch both:
-   - the **backend** agent — the `src/capexempt/` work (API endpoint, connector,
+   - the **backend** agent — the `src/jobsmith/` work (API endpoint, connector,
      pipeline, schema) implementing the agreed contract.
    - the **frontend** agent — the `web/` work (page, component, filter, map/chart)
      consuming that same contract.

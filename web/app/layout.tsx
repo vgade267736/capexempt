@@ -3,8 +3,8 @@ import type { Metadata } from "next";
 import { Sidebar } from "./components/Sidebar";
 
 export const metadata: Metadata = {
-  title: "capexempt — H-1B sponsor job dashboard",
-  description: "Find and apply to jobs at H-1B sponsors, with cap-exempt (lottery-free) employers flagged.",
+  title: "jobsmith — automated job applications",
+  description: "Find jobs at the companies you choose, tailor your resume, and apply automatically, reviewing each application before it is sent.",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
