@@ -92,6 +92,8 @@ class Employer(Base):
     # Progress of a company the user added (finding its job board), shown
     # on the Employers page until it is crawlable.
     setup_note: Mapped[str | None] = mapped_column(String(300))
+    # "Hide this company": none of its postings appear in the feed.
+    hidden: Mapped[bool] = mapped_column(Boolean, default=False)
     # When this employer's board was last crawled, so autopilot can re-crawl
     # fast boards hourly and slow (Workday) ones daily.
     last_crawled_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
@@ -144,6 +146,8 @@ class Job(Base):
     # What the posting says about work authorization, as codes for the job
     # card: sponsors, no_sponsorship, citizens_only, us_persons, clearance.
     signals: Mapped[list] = mapped_column(JSONB, default=list)
+    # Bookmarked by the user ("Save" on the job panel).
+    saved: Mapped[bool] = mapped_column(Boolean, default=False)
     # The user passed on this posting in the feed; kept (not deleted) so a
     # re-crawl doesn't resurface it.
     hidden: Mapped[bool] = mapped_column(Boolean, default=False)
@@ -249,6 +253,8 @@ Session = sessionmaker()
 # (table, column, SQL type) for every column added after the first release.
 # Add new ones here alongside the model change.
 _ADDED_COLUMNS = [
+    ("jobs", "saved", "BOOLEAN DEFAULT false"),
+    ("employers", "hidden", "BOOLEAN DEFAULT false"),
     ("jobs", "signals", "JSONB DEFAULT '[]'"),
     ("employers", "setup_note", "VARCHAR(300)"),
     ("inbox_messages", "body", "TEXT"),
