@@ -20,7 +20,7 @@ Google Gemini or OpenRouter, which has free models).
 
 1. **Start it.**
    ```bash
-   git clone <this repo> capexempt && cd capexempt
+   git clone https://github.com/vgade267736/capexempt.git && cd capexempt
    docker compose up -d --build        # first build takes 10-15 minutes (Chromium, fonts)
    ```
    The dashboard is at <http://localhost:3000>. If a port is taken, pick others:
