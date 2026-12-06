@@ -193,6 +193,11 @@ class Application(Base):
     # Set by "Stop applying"; the agent checks it before each field and
     # before submitting, and stops without submitting.
     stop_requested: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Status changes with their time ({"at", "status", "text"}), for the
+    # application's timeline; `log` predates it and has no timestamps.
+    events: Mapped[list] = mapped_column(JSONB, default=list)
+    # The user's own notes ("who I spoke to").
+    notes: Mapped[str | None] = mapped_column(Text)
     screenshot_path: Mapped[str | None] = mapped_column(Text)
     form_url: Mapped[str | None] = mapped_column(Text)
     submitted_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
@@ -259,6 +264,8 @@ Session = sessionmaker()
 # (table, column, SQL type) for every column added after the first release.
 # Add new ones here alongside the model change.
 _ADDED_COLUMNS = [
+    ("applications", "events", "JSONB DEFAULT '[]'"),
+    ("applications", "notes", "TEXT"),
     ("applications", "progress", "JSONB DEFAULT '{}'"),
     ("applications", "stop_requested", "BOOLEAN DEFAULT false"),
     ("jobs", "saved", "BOOLEAN DEFAULT false"),

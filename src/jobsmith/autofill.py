@@ -990,6 +990,9 @@ def _log(job_id: int, **updates) -> None:
         if app is None:
             app = Application(job_id=job_id)
             s.add(app)
+        new_status = updates.get("status")
+        if new_status and new_status != app.status:
+            app.events = (app.events or []) + [{"at": utcnow().isoformat(), "status": new_status, "text": (msg or "")[:300]}]
         for k, v in updates.items():
             setattr(app, k, v)
         if msg:

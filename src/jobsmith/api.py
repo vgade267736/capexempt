@@ -724,12 +724,87 @@ TRACKED_STATUSES = {"submitted", "assessment", "interview", "offer", "rejected",
 STALE_RUN = _dt.timedelta(minutes=10)
 
 
+# How an email reads on an application's timeline, by its inbox kind.
+_EMAIL_LINE = {
+    "confirmation": "{co} confirmed they got your application.",
+    "interview": "{co} invited you to interview.",
+    "assessment": "{co} sent you an assessment.",
+    "rejection": "{co} decided not to move forward.",
+    "offer": "{co} made you an offer.",
+    "closed": "{co} closed the position.",
+    "recruiter": "A recruiter at {co} wrote to you.",
+    "reminder": "{co} reminded you about the application.",
+    "verification": "{co} sent a verification email.",
+}
+# How a status change reads. "filling" is the agent starting; the rest are
+# where it ended up, or the user tracking the application by hand.
+_STATUS_LINE = {
+    "tailoring": "I started applying.",
+    "filling": "I started applying.",
+    "resume_review": "I tailored your resume. It's waiting for you to approve the edits.",
+    "filled": "I filled in the application. It's waiting for your review.",
+    "needs_user": "I need you to finish this one.",
+    "stopped": "You stopped the application. Nothing was sent.",
+    "error": "Something went wrong while applying.",
+    "submitting": "I'm submitting it.",
+    "submitted": "I sent it.",
+    "assessment": "Moved to assessment.",
+    "interview": "Moved to interview.",
+    "offer": "Moved to offer.",
+    "rejected": "Marked as rejected.",
+    "withdrawn": "You withdrew.",
+    "closed": "Marked as closed.",
+}
+
+
+def _timeline(a, emails: list) -> list[dict]:
+    """The application's story, oldest first: the agent's status changes,
+    the user's tracking, and every email matched to the job."""
+    co = a.job.employer.name
+    items: list[dict] = []
+    started = False
+    for ev in a.events or []:
+        st = ev.get("status")
+        if ev.get("by") == "email":
+            continue  # the email itself is on the timeline
+        if st in ("tailoring", "filling"):
+            text = "I started applying." if not started else "I started applying again."
+            started = True
+        elif st == "submitting":
+            continue
+        else:
+            text = _STATUS_LINE.get(st, f"Status: {st}.")
+            if ev.get("by") == "you" and st in ("assessment", "interview", "offer", "rejected", "closed"):
+                text = f"You marked it as {st.replace('_', ' ')}."
+        item = {"at": ev.get("at"), "text": text, "status": st}
+        if st in ("needs_user", "error") and ev.get("text"):
+            item["detail"] = ev["text"]
+        if st in ("filled", "submitted"):
+            item["link"] = "answers"
+        items.append(item)
+    # Applications from before events were recorded: rebuild the two
+    # moments the table does know.
+    if not started and a.created_at:
+        items.append({"at": a.created_at.isoformat(), "text": "I started applying.", "status": "filling"})
+    if a.submitted_at and not any(i["status"] == "submitted" for i in items):
+        items.append({"at": a.submitted_at.isoformat(), "text": "I sent it.", "status": "submitted", "link": "answers"})
+    for m in emails:
+        items.append({"at": m.received_at.isoformat() if m.received_at else None,
+                      "text": _EMAIL_LINE.get(m.kind, "Email from {co}: " + (m.subject or "")[:120]).format(co=co),
+                      "email_id": m.id, "status": m.kind})
+    return sorted(items, key=lambda i: i["at"] or "")
+
+
 @router.get("/applications/{job_id}")
 def application_detail(job_id: int):
+    from . import jobdetail
+    from .db import InboxMessage
+
     with session() as s:
         a = s.query(Application).filter_by(job_id=job_id).one_or_none()
         if a is None:
             return JSONResponse({"error": "no application for this job"}, status_code=404)
+        emails = s.query(InboxMessage).filter_by(job_id=job_id).order_by(InboxMessage.received_at).all()
         return {
             "job_id": a.job_id, "title": a.job.title, "employer": a.job.employer.name,
             "ats": a.job.employer.ats, "url": a.job.url, "form_url": a.form_url,
@@ -749,7 +824,25 @@ def application_detail(job_id: int):
             "log": a.log or [],
             "progress": a.progress or {}, "stop_requested": bool(a.stop_requested),
             "location": a.job.location, "employer_slug": a.job.employer.slug, "domain": a.job.employer.domain,
+            "timeline": _timeline(a, emails),
+            "emails": [{"id": m.id, "subject": m.subject, "kind": m.kind, "unread": m.read_at is None,
+                        "received_at": m.received_at.isoformat() if m.received_at else None} for m in reversed(emails)],
+            "notes": a.notes or "",
+            "description_blocks": jobdetail.blocks(a.job.description),
+            "applied_with": settings_mod.application_email(),
+            "employer_account": _employer_account(a.job.url),
         }
+
+
+def _employer_account(url: str | None) -> dict | None:
+    """The account the agent created on this employer's job site (Workday),
+    so the user can sign in to check on the application."""
+    from . import autofill, workday_apply
+
+    if not url or not autofill.is_workday(url):
+        return None
+    acc = workday_apply._accounts().get(workday_apply.tenant_key(url))
+    return {"email": acc.get("email"), "created_at": acc.get("created_at"), "verified": acc.get("verified")} if acc else None
 
 
 @router.post("/applications/{job_id}/stop")
@@ -1120,18 +1213,24 @@ def put_candidate(body: dict, background: BackgroundTasks):
 
 @router.patch("/applications/{job_id}")
 def update_application(job_id: int, body: dict):
-    """Manual tracker update (e.g. an interview invite arrived by email)."""
+    """Manual tracker update (e.g. an interview invite arrived by email),
+    and/or the user's notes."""
     status = body.get("status")
-    if status not in TRACKED_STATUSES:
+    if status is not None and status not in TRACKED_STATUSES:
         return JSONResponse({"error": f"status must be one of {sorted(TRACKED_STATUSES)}"}, status_code=400)
     with session() as s:
         a = s.query(Application).filter_by(job_id=job_id).one_or_none()
         if a is None:
             return JSONResponse({"error": "no application for this job"}, status_code=404)
-        a.status = status
-        a.log = (a.log or []) + [f"status set to {status}"]
+        if status and status != a.status:
+            a.events = (a.events or []) + [{"at": _dt.datetime.now(_dt.timezone.utc).isoformat(), "status": status,
+                                            "text": "", "by": "you"}]
+            a.status = status
+            a.log = (a.log or []) + [f"status set to {status}"]
+        if isinstance(body.get("notes"), str):
+            a.notes = body["notes"][:20_000]
         s.commit()
-    return {"job_id": job_id, "status": status}
+        return {"job_id": job_id, "status": a.status, "notes": a.notes}
 
 
 def _busy(job_id: int) -> bool:
