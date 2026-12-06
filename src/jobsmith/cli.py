@@ -360,6 +360,18 @@ def autopilot_cmd(once: bool = typer.Option(True, "--once/--loop", help="Run one
         _time.sleep(60 * int(autopilot.status()["interval_minutes"]))
 
 
+@app.command("inbox-rematch")
+def inbox_rematch():
+    """Re-check which application each stored email belongs to, with the current matching rules."""
+    from . import inbox
+
+    init_db()
+    r = inbox.rematch()
+    for c in r["changed"]:
+        console.print(f"  {c['subject']!r}: job {c['from']} -> {c['to']}")
+    console.print(f"Checked {r['checked']} emails; {len(r['changed'])} links changed.")
+
+
 @app.command("inbox-sync")
 def inbox_sync(days: int = typer.Option(30, help="How many days of mail to read")):
     """Read the application inbox: update the tracker from confirmations, interviews, rejections."""
