@@ -574,6 +574,18 @@ progress and up next. Some ranking choices are deliberate:
   mode. Account-gated postings (Workday and the like) link to the employer's site instead
   of offering an autofill that can't work.
 
+**Job details panel.** Clicking a job opens its details beside the feed instead of leaving
+jobsmith: location, pay, workplace, level, experience, employment type, the
+work-authorization indicators, the company's H-1B record, requirements (experience,
+education, field of study) and the full description, with Save, Not interested, Hide
+company, View original posting and Apply. The facts are read from the posting by pattern,
+so opening a job costs no model call; the panel says so. Descriptions are never rendered
+as the job board's HTML: they're turned into plain heading, paragraph and bullet blocks
+(`jobdetail.py`), so another site's markup can't run in this app. Entities escaped twice by
+some boards are decoded, and boilerplate repeated back to back is collapsed. A posting
+jobsmith has only listed shows **Read it now**, which fetches its description on demand.
+`/jobs?job=<id>` links straight to a panel.
+
 ## The autofill agent
 
 `jobsmith autofill <job_id>` (or **Autofill** in the Apply queue) opens the job's real

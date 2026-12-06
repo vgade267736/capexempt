@@ -268,7 +268,7 @@ _REPEAT_PENALTY = 0.04
 def jobs(q: str = "", min_score: float = 0.35, category: str = "", remote: bool = False,
          include_risky: bool | None = None, sort: str = "relevance", limit: int = 100,
          include_hidden: bool = False, us_only: bool = True, profile: str | None = None,
-         levels: str = "", include_excluded: bool = False):
+         levels: str = "", include_excluded: bool = False, saved_only: bool = False):
     pid = profile or profile_mod.default_id()
     with session() as s:
         # The selected profile's match, falling back to `relevance` for rows
@@ -278,15 +278,23 @@ def jobs(q: str = "", min_score: float = 0.35, category: str = "", remote: bool 
             s.query(Job, rel.label("match")).join(Employer)
             # `include_excluded` shows postings whose restrictions rule this
             # user out, labeled as such, for when they want to see them anyway.
-            .filter(true() if include_excluded else eligibility.eligible(), rel >= min_score, job_is_open())
+            # Saved jobs are shown whatever the other filters say: the user
+            # picked them.
+            .filter(true() if (include_excluded or saved_only) else eligibility.eligible(),
+                    true() if saved_only else rel >= min_score, job_is_open())
         )
         if not include_hidden:
-            query = query.filter(Job.hidden.isnot(True))
+            query = query.filter(Job.hidden.isnot(True), Employer.hidden.isnot(True))
+        if saved_only:
+            query = query.filter(Job.saved.is_(True))
         if q:
             query = query.filter(Job.title.ilike(f"%{q}%"))
-        query = _by_category(query, category)
+        if not saved_only:
+            query = _by_category(query, category)
         if remote:
             query = query.filter(Job.remote.is_(True))
+        if saved_only:
+            include_risky = True
         # Clearance-gated labs: shown by default only to users that citizens-only
         # restrictions don't exclude.
         if include_risky is None:
@@ -331,7 +339,7 @@ def jobs(q: str = "", min_score: float = 0.35, category: str = "", remote: bool 
                 # What the posting says about work authorization, and which of
                 # those statements rule this user out (shown, not just hidden,
                 # when the user has widened the filters).
-                "signals": j.signals or [],
+                "signals": j.signals or [], "saved": bool(j.saved),
                 "excludes_you": eligibility.excluding_signals(j.signals, blocked),
                 "employer_slug": j.employer.slug, "category": j.employer.exempt_category,
                 "cap_exempt": j.employer.exempt_category in CAP_EXEMPT,
@@ -363,6 +371,87 @@ def _level(title: str) -> str:
     from .match import job_level
 
     return job_level(title)
+
+
+@router.get("/jobs/{job_id}")
+def job_detail(job_id: int):
+    """Everything the job panel shows: the posting's facts, its description as
+    safe text blocks, work-authorization indicators and application state."""
+    from . import jobdetail
+
+    with session() as s:
+        j = s.get(Job, job_id)
+        if j is None:
+            return JSONResponse({"error": f"no job {job_id}"}, status_code=404)
+        e = j.employer
+        app = s.query(Application).filter_by(job_id=j.id).one_or_none()
+        blocked = eligibility.blocked_reasons()
+        return {
+            "id": j.id, "title": j.title, "url": j.url, "location": j.location, "remote": j.remote,
+            "posted_on": j.posted_on, "posted_at": j.posted_at.isoformat() if j.posted_at else None,
+            "pay": _pay(j.description), "level": _level(j.title), "tags": _skill_tags(j),
+            "relevance": round(float((j.scores or {}).get(profile_mod.default_id() or "", j.relevance or 0) or 0), 2),
+            "facts": jobdetail.facts(j.title, j.description, j.location, j.remote),
+            "described": bool(j.description),
+            "blocks": jobdetail.blocks(j.description),
+            "signals": j.signals or [], "excludes_you": eligibility.excluding_signals(j.signals, blocked),
+            "hidden": bool(j.hidden), "saved": bool(j.saved),
+            "app_status": app.status if app else None, "autofill": _can_autofill(j.url),
+            "employer": {
+                "name": e.name, "slug": e.slug, "domain": e.domain, "ats": e.ats,
+                "city": e.city, "state": e.state, "lca": e.lca_count, "median_wage": e.lca_median_wage,
+                "cap_exempt": e.exempt_category in CAP_EXEMPT, "category": e.exempt_category,
+                "clearance": e.citizenship_risk, "hidden": bool(e.hidden),
+            },
+        }
+
+
+@router.post("/jobs/{job_id}/describe")
+def describe_job(job_id: int):
+    """Fetch a listing-only posting's description now, so the panel can show it."""
+    from .ingest import fill_description
+
+    with session() as s:
+        j = s.get(Job, job_id)
+        if j is None:
+            return JSONResponse({"error": f"no job {job_id}"}, status_code=404)
+        if getattr(connectors.get(j.employer.ats), "fetch_one", None) is None:
+            return JSONResponse({"error": f"jobsmith can't read single postings from {j.employer.ats or 'this job board'} yet. Open the original posting to read it."}, status_code=501)
+        try:
+            ok = fill_description(j, s)
+        except Exception as exc:
+            return JSONResponse({"error": f"couldn't read the posting: {str(exc)[:200]}"}, status_code=502)
+        s.commit()
+    if ok == "blocked":
+        return JSONResponse({"error": "The job board is showing a bot check right now, so the description can't be read. Open the original posting instead."}, status_code=502)
+    if ok is not True:
+        return JSONResponse({"error": "The job board didn't return a description for this posting."}, status_code=502)
+    return job_detail(job_id)
+
+
+@router.post("/jobs/{job_id}/save")
+def save_job(job_id: int, body: dict | None = None):
+    saved = True if body is None else bool(body.get("saved", True))
+    with session() as s:
+        j = s.get(Job, job_id)
+        if j is None:
+            return JSONResponse({"error": f"no job {job_id}"}, status_code=404)
+        j.saved = saved
+        s.commit()
+    return {"job_id": job_id, "saved": saved}
+
+
+@router.post("/employers/{slug}/hide")
+def hide_employer(slug: str, body: dict | None = None):
+    """Hide (or, with {"hidden": false}, restore) every posting from a company."""
+    hidden = True if body is None else bool(body.get("hidden", True))
+    with session() as s:
+        e = s.query(Employer).filter_by(slug=slug).one_or_none()
+        if e is None:
+            return JSONResponse({"error": "no such company"}, status_code=404)
+        e.hidden = hidden
+        s.commit()
+    return {"slug": slug, "hidden": hidden}
 
 
 @router.get("/jobs/{job_id}/outreach")
