@@ -315,3 +315,36 @@ def render_base(profile: Profile) -> Path:
     sel = base_selection(profile)
     sel["summary"] = profile.raw.get("summary") or ""
     return render_pdf(profile, sel, f"profile-{profile.id}")
+
+
+def preview_pages(pdf_path: str | Path, ppi: int = 144) -> list[Path]:
+    """PNG images of a rendered resume's pages, for an in-app preview that
+    looks the same in every browser (a PDF in an <iframe> gets each browser's
+    viewer chrome, and some download it instead).
+
+    Rendered from the Typst source RenderCV leaves next to the PDF, so the
+    images match the PDF exactly; cached, and redone when the source is newer.
+    Returns [] when there's no source (the caller falls back to the PDF)."""
+    import typst
+
+    pdf_path = Path(pdf_path)
+    src_dir = pdf_path.parent / "rendercv_output"
+    typ = next(iter(sorted(src_dir.glob("*.typ"))), None) if src_dir.is_dir() else None
+    if typ is None:
+        return []
+    cache = src_dir / "preview"
+    cached = sorted(cache.glob("page-*.png"), key=lambda p: int(p.stem.split("-")[1])) if cache.is_dir() else []
+    newest_input = max(typ.stat().st_mtime, pdf_path.stat().st_mtime if pdf_path.exists() else 0)
+    if cached and all(p.stat().st_mtime >= newest_input for p in cached):
+        return cached
+    pages = typst.compile(str(typ), format="png", ppi=ppi, root=str(src_dir))
+    pages = pages if isinstance(pages, list) else [pages]
+    cache.mkdir(exist_ok=True)
+    for old in cache.glob("page-*.png"):
+        old.unlink()
+    out = []
+    for i, png in enumerate(pages, 1):
+        path = cache / f"page-{i}.png"
+        path.write_bytes(png)
+        out.append(path)
+    return out

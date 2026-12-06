@@ -150,16 +150,51 @@ def resume_pdf_adhoc(token: str):
     return HTMLResponse("No resume yet.", status_code=404)
 
 
+def _resume_name(a: Application) -> str:
+    """"Jane Doe resume - Acme.pdf": what a recruiter's download folder shows."""
+    import re
+
+    from . import profile as profile_mod
+    from .networking import company_name
+
+    who = profile_mod.full_name(profile_mod.load(a.profile_id).contact) or "Resume"
+    co = re.sub(r"[^\w .&-]+", "", company_name(a.job.employer.name)).strip(" .")
+    return f"{who} resume - {co}.pdf"
+
+
 @app.get("/resume/{job_id}")
-def resume_pdf(job_id: int):
+def resume_pdf(job_id: int, download: bool = False):
+    """The tailored resume. Shown inline (so it can be previewed in the app)
+    unless `download=1`."""
     from fastapi.responses import FileResponse
 
     with session() as s:
         a = s.query(Application).filter_by(job_id=job_id).one_or_none()
         if a and a.resume_path and Path(a.resume_path).exists():
-            return FileResponse(a.resume_path, media_type="application/pdf",
-                                filename=Path(a.resume_path).name)
+            return FileResponse(a.resume_path, media_type="application/pdf", filename=_resume_name(a),
+                                content_disposition_type="attachment" if download else "inline")
     return HTMLResponse("No resume yet.", status_code=404)
+
+
+@app.get("/resume/{job_id}/page/{n}.png")
+def resume_page(job_id: int, n: int):
+    """One page of the tailored resume as an image, for the preview."""
+    from fastapi.responses import FileResponse
+
+    from . import resume as resume_mod
+
+    with session() as s:
+        a = s.query(Application).filter_by(job_id=job_id).one_or_none()
+        path = a.resume_path if a else None
+    if not path or not Path(path).exists():
+        return HTMLResponse("No resume yet.", status_code=404)
+    try:
+        pages = resume_mod.preview_pages(path)
+    except Exception:
+        pages = []
+    if not 1 <= n <= len(pages):
+        return HTMLResponse("No such page.", status_code=404)
+    return FileResponse(pages[n - 1], media_type="image/png", headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/queue", response_class=HTMLResponse)

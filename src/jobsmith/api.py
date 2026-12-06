@@ -830,8 +830,21 @@ def application_detail(job_id: int):
             "notes": a.notes or "",
             "description_blocks": jobdetail.blocks(a.job.description),
             "applied_with": settings_mod.application_email(),
+            "resume_pages": _resume_page_count(a.resume_path),
             "employer_account": _employer_account(a.job.url),
         }
+
+
+def _resume_page_count(path: str | None) -> int:
+    """Pages in the tailored resume's preview (0: show the PDF instead)."""
+    from . import resume as resume_mod
+
+    if not path or not Path(path).exists():
+        return 0
+    try:
+        return len(resume_mod.preview_pages(path))
+    except Exception:
+        return 0
 
 
 def _employer_account(url: str | None) -> dict | None:

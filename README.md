@@ -588,7 +588,10 @@ jobsmith has only listed shows **Read it now**, which fetches its description on
 
 **An application's page, afterwards.** The header has the company, role, **Find people**
 (networking), **Emails (N)** (every email matched to the application) and a status menu.
-Tabs: **Timeline**, **Answers**, **Resume** (the tailoring diff and the PDF that was sent),
+Tabs: **Timeline**, **Answers**, **Resume** (a preview of the exact resume that was or will
+be sent, with Download, and "What I changed" below it; the preview pages are rendered from
+the same Typst source as the PDF, so they match it and look the same in every browser,
+cached until the resume is re-rendered),
 **Cover letter** and **Job description** (as it read when you applied). The page opens on
 what needs you: the resume while it waits for approval, the answers while they wait for
 review, otherwise the timeline. The timeline reads like a story ("I started applying.",
