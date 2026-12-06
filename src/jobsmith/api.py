@@ -747,7 +747,20 @@ def application_detail(job_id: int):
             "updated_at": a.updated_at.isoformat() if a.updated_at else None,
             "submitted_at": a.submitted_at.isoformat() if a.submitted_at else None,
             "log": a.log or [],
+            "progress": a.progress or {}, "stop_requested": bool(a.stop_requested),
+            "location": a.job.location, "employer_slug": a.job.employer.slug, "domain": a.job.employer.domain,
         }
+
+
+@router.post("/applications/{job_id}/stop")
+def stop_application(job_id: int):
+    """"Stop applying": the agent stops before its next field and never
+    submits after this."""
+    from . import autofill
+
+    if not autofill.request_stop(job_id):
+        return JSONResponse({"error": "This application isn't running."}, status_code=409)
+    return {"ok": True}
 
 
 @router.get("/applications/{job_id}/screenshot")
