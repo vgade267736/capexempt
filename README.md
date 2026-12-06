@@ -586,6 +586,30 @@ some boards are decoded, and boilerplate repeated back to back is collapsed. A p
 jobsmith has only listed shows **Read it now**, which fetches its description on demand.
 `/jobs?job=<id>` links straight to a panel.
 
+**An application's page, afterwards.** The header has the company, role, **Find people**
+(networking), **Emails (N)** (every email matched to the application) and a status menu.
+Tabs: **Timeline**, **Answers**, **Resume** (the tailoring diff and the PDF that was sent),
+**Cover letter** and **Job description** (as it read when you applied). The page opens on
+what needs you: the resume while it waits for approval, the answers while they wait for
+review, otherwise the timeline. The timeline reads like a story ("I started applying.",
+"Yale University confirmed they got your application. Open email", "I sent it. See
+answers"), built from `applications.events` (status changes with their time, recorded by
+the agent, by emails, and by you) plus the matched emails. Older applications, from
+before events were recorded, get their start and sent moments rebuilt. Below it are your
+notes (saved as you type) and the email you applied with, or the account the agent created
+on the employer's Workday site.
+
+**Matching an email to an application needs identity, not overlap.** The first version
+scored word overlap, and on a real inbox all 7 of its links were wrong: DigitalOcean
+invoices and a Termius trial reminder were filed under PayPal, and a newsletter
+mentioning "Queen Mary University" and "822 interviews" became an interview invite from the
+University of Rochester. A match now needs the employer's own email domain, a
+distinctive word of its name (not "university" or "health") in the sender or subject, or
+all its distinctive name words in the body together with the job title. And bulk mail (an
+unsubscribe header) that matches no application can't be a status email. `jobsmith
+inbox-rematch` re-checks stored emails with the current rules; it fixes links, not
+statuses already changed (none had been here).
+
 **Watching an application.** While the agent works, the application's page shows it
 working: what it's doing now (tailoring the resume, opening the form, reading it, drafting
 answers, filling, submitting, or which Workday step), and each question with its answer as

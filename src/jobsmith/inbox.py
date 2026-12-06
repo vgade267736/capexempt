@@ -159,28 +159,51 @@ def _words(text: str) -> set[str]:
     return {w for w in re.findall(r"[a-z0-9]+", (text or "").lower()) if len(w) > 2 and w not in stop}
 
 
+# Words that appear in many employers' names, so seeing one says nothing about
+# which employer an email is from (a newsletter mentioning "Queen Mary
+# University" is not about the University of Rochester).
+_GENERIC_NAME = {"university", "college", "institute", "school", "health", "hospital", "medical", "center",
+                 "centre", "research", "foundation", "national", "american", "international", "global",
+                 "technology", "technologies", "solutions", "systems", "group", "bank", "trustees",
+                 "state", "city", "county", "regents", "board", "labs", "laboratory", "sciences"}
+
+
+def _distinct(name: str) -> set[str]:
+    return {w for w in _words(name) if w not in _GENERIC_NAME}
+
+
 def match_application(sender: str, subject: str, body: str, apps: list[dict]) -> int | None:
-    """The job id this email is about, or None. Scores each live application
-    on the sender's domain, the employer's name and the job title."""
+    """The job id this email is about, or None.
+
+    Needs real identity evidence, not word overlap: the employer's own email
+    domain; a distinctive word of its name (not "university") in the sender or
+    subject; or all its distinctive name words in the body *and* the job
+    title there too. Among the applications that pass, the best scored wins."""
     _, addr = parseaddr(sender)
     domain = addr.split("@")[-1].lower() if "@" in addr else ""
-    text = f"{sender} {subject} {body[:4000]}".lower()
+    head = f"{sender} {subject}".lower()
+    text = f"{head} {body[:4000]}".lower()
     best, best_score = None, 0.0
     for a in apps:
-        score = 0.0
-        emp_words = _words(a["employer"])
-        if a.get("domain") and domain.endswith(a["domain"].lower()):
-            score += 3
-        hits = sum(1 for w in emp_words if re.search(rf"\b{re.escape(w)}\b", text))
-        if emp_words:
-            score += 2 * hits / len(emp_words)
-        title_words = _words(a["title"])
-        if title_words:
-            score += sum(1 for w in title_words if w in text) / len(title_words)
+        distinct = _distinct(a["employer"])
+        found = lambda w, t: bool(re.search(rf"\b{re.escape(w)}\b", t))
+        own_domain = bool(a.get("domain")) and domain.endswith(a["domain"].lower())
+        in_head = any(found(w, head) for w in distinct)
+        title_words = _words(a["title"]) - _GENERIC_NAME
+        title_hit = sum(1 for w in title_words if found(w, text)) / len(title_words) if title_words else 0.0
+        in_body = bool(distinct) and all(found(w, text) for w in distinct) and title_hit >= 0.6
+        if not (own_domain or in_head or in_body):
+            continue
+        score = (3 if own_domain else 0) + (2 if in_head else 0) + (1 if in_body else 0) + title_hit
         if score > best_score:
             best, best_score = a["job_id"], score
-    # An employer name match (or its own domain) is the minimum evidence.
-    return best if best_score >= 1.5 else None
+    return best
+
+
+def _bulk(msg: email.message.Message) -> bool:
+    """Mailing-list or marketing mail (an unsubscribe header, or bulk
+    precedence). An application's own emails are one-to-one."""
+    return bool(msg.get("List-Unsubscribe")) or (msg.get("Precedence") or "").lower() in ("bulk", "list", "junk")
 
 
 def company_of(sender: str, employer: str | None = None) -> str:
@@ -347,6 +370,10 @@ def ingest_message(uid: str, msg: email.message.Message, apps: list[dict],
     kind = classify(subject, body)
     code, link = extract_code(subject, body) if kind == "verification" else (None, None)
     job_id = match_application(sender, subject, body, apps) if kind != "job_alert" else None
+    # A newsletter that mentions "interviews" is not an interview invite:
+    # bulk mail only counts as status news when it's about an application.
+    if not job_id and _bulk(msg) and kind in ("rejection", "closed", "offer", "assessment", "interview", "confirmation", "reminder"):
+        kind = "other"
     emp = _employer_for(sender, domains if domains is not None else _employer_domains())
     # Not the sender's domain alone: an Amazon order email comes from an
     # employer's domain too, and is exactly the personal mail to leave alone.
@@ -368,6 +395,8 @@ def ingest_message(uid: str, msg: email.message.Message, apps: list[dict],
             if app and app.status not in _TERMINAL:
                 forward = new in _TERMINAL or _RANK.get(new, 0) > _RANK.get(app.status, 0)
                 if forward:
+                    app.events = (app.events or []) + [{"at": received.isoformat(), "status": new,
+                                                        "text": f"email: {subject[:200]}", "by": "email"}]
                     app.status = new
                     if new == "submitted" and not app.submitted_at:
                         app.submitted_at = received
@@ -375,6 +404,23 @@ def ingest_message(uid: str, msg: email.message.Message, apps: list[dict],
                 app.log = (app.log or []) + [f"email ({kind}): {subject[:120]}"]
         s.commit()
     return {"kind": kind, "job_id": job_id, "subject": subject, "status": update}
+
+
+def rematch() -> dict:
+    """Re-check which application each stored email is about, with the
+    current matching rules. Links only: it doesn't undo status changes an
+    email already made (the application's timeline shows those)."""
+    apps = _live_apps()
+    changed = []
+    with session() as s:
+        rows = s.query(InboxMessage).all()
+        for m in rows:
+            new = match_application(m.sender, m.subject, m.body or m.snippet or "", apps) if m.kind != "job_alert" else None
+            if new != m.job_id:
+                changed.append({"id": m.id, "subject": m.subject[:80], "from": m.job_id, "to": new})
+                m.job_id = new
+        s.commit()
+    return {"checked": len(rows), "changed": changed}
 
 
 def sync(days: int | None = None) -> dict:
