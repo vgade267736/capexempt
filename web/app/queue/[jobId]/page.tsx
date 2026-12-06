@@ -23,7 +23,7 @@ type Detail = {
   timeline: { at: string | null; text: string; status: string; detail?: string; link?: string; email_id?: number }[];
   emails: { id: number; subject: string; kind: string; unread: boolean; received_at: string | null }[];
   notes: string; description_blocks: { t: "h" | "p" | "li"; text: string }[];
-  applied_with: string | null; employer_account: { email: string; created_at: string; verified: boolean } | null;
+  applied_with: string | null; resume_pages: number; employer_account: { email: string; created_at: string; verified: boolean } | null;
   profile_id: string | null; resume_approved: boolean; cover_letter: string | null;
   has_cover_letter_pdf: boolean; description: string | null;
   tailoring: {
@@ -273,14 +273,18 @@ export default function Review({ params }: { params: { jobId: string } }) {
 
       {currentTab === "resume" && (
         <>
-          {(d.tailoring?.bullets?.length || 0) > 0
-            ? <ResumePanel d={d} onSaved={load} disabled={running || done} open />
-            : <div className="card"><div className="empty">No tailored resume for this application yet.</div></div>}
-          {d.has_resume && (
-            <div className="card" style={{ marginTop: 14 }}>
-              <h3>The resume {done ? "sent" : "that will be sent"}</h3>
-              <iframe className="resume-frame" title={`Resume for ${d.title}`} src={`/resume/${d.job_id}`} />
-            </div>
+          {/* While the edits wait for approval they come first: that's the
+              decision. Otherwise the resume itself leads. */}
+          {d.status === "resume_review" && (d.tailoring?.bullets?.length || 0) > 0 && (
+            <ResumePanel d={d} onSaved={load} disabled={running || done} open />
+          )}
+          {d.has_resume ? (
+            <ResumePreview jobId={d.job_id} pages={d.resume_pages} version={d.updated_at || ""} sent={done} title={d.title} />
+          ) : (
+            <div className="card"><div className="empty">No tailored resume for this application yet.</div></div>
+          )}
+          {d.status !== "resume_review" && (d.tailoring?.bullets?.length || 0) > 0 && (
+            <ResumePanel d={d} onSaved={load} disabled={running || done} />
           )}
         </>
       )}
@@ -323,6 +327,31 @@ function when(iso: string | null): string {
   const sameYear = d.getFullYear() === new Date().getFullYear();
   const day = d.toLocaleDateString(undefined, { month: "short", day: "numeric", ...(sameYear ? {} : { year: "numeric" }) });
   return `${day}, ${d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`;
+}
+
+// The resume as the employer gets it: page images rendered from the same
+// source as the PDF (identical, and the same in every browser), with the PDF
+// itself as the fallback.
+function ResumePreview({ jobId, pages, version, sent, title }: { jobId: number; pages: number; version: string; sent: boolean; title: string }) {
+  const [failed, setFailed] = useState(false);
+  const v = encodeURIComponent(version);
+  return (
+    <section className="resume-preview" aria-label={`Resume ${sent ? "sent" : "that will be sent"}`}>
+      <div className="resume-preview-bar">
+        <span className="sub2">{sent ? "The resume that was sent" : "The resume that will be sent"}{pages > 1 ? ` · ${pages} pages` : ""}</span>
+        <a className="btn small" href={`/resume/${jobId}`} target="_blank" rel="noreferrer">Open PDF ↗</a>
+        <a className="btn small primary" href={`/resume/${jobId}?download=1`}>↓ Download</a>
+      </div>
+      {pages > 0 && !failed ? (
+        Array.from({ length: pages }, (_, i) => (
+          <img key={i} className="resume-page" src={`/resume/${jobId}/page/${i + 1}.png?v=${v}`}
+            alt={`${title} resume, page ${i + 1} of ${pages}`} onError={() => setFailed(true)} />
+        ))
+      ) : (
+        <iframe className="resume-frame" title={`Resume for ${title}`} src={`/resume/${jobId}#toolbar=0&navpanes=0&view=FitH`} />
+      )}
+    </section>
+  );
 }
 
 function Notes({ jobId, initial }: { jobId: number; initial: string }) {
@@ -409,7 +438,7 @@ function ResumePanel({ d, onSaved, disabled, open }: { d: Detail; onSaved: () =>
   return (
     <details className="card" style={{ marginBottom: 14 }} open={open || waiting}>
       <summary className="panel-sum">
-        <h3 style={{ display: "inline" }}>Resume changes</h3>{" "}
+        <h3 style={{ display: "inline" }}>What I changed</h3>{" "}
         <span className="sub2">{t.edits === "none" ? "sent as written" : `${changed} of ${(t.bullets || []).length} bullets reworded (${t.edits || "honest"})`}</span>
         {waiting && <span className="tag warn" style={{ marginLeft: 8 }}>Needs your approval</span>}
       </summary>
