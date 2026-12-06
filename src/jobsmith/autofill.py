@@ -1109,16 +1109,19 @@ def prepare(job_id: int, submit: bool | None = None, profile_id: str | None = No
             j = s.get(Job, job_id)
             ok = fill_description(j, s)
             s.commit()
-            disq = j.disqualified
-        from .eligibility import excludes
-
-        if excludes(disq):
-            msg = f"Not applying: the posting says {disq}."
-            _log(job_id, status="needs_user", blockers=[msg], form=[], msg=msg)
-            return {"status": "needs_user", "detail": msg, "fields": [], "blockers": [msg], "missing": [],
-                    "screenshot": None, "form_url": job["url"], "timings": {}}
         if ok:
             job = _job_ctx(job_id)
+    # Every posting, not only one just read: a restriction that rules the user
+    # out (per their own answers) stops the agent whatever the caller sent.
+    from .eligibility import excludes
+
+    with session() as s:
+        disq = s.get(Job, job_id).disqualified
+    if excludes(disq):
+        msg = f"Not applying: the posting says {disq}, which rules you out based on your work-authorization answers."
+        _log(job_id, status="needs_user", blockers=[msg], form=[], msg=msg)
+        return {"status": "needs_user", "detail": msg, "fields": [], "blockers": [msg], "missing": [],
+                "screenshot": None, "form_url": job["url"], "timings": {}}
     gate = account_required(job["url"])
     if gate:
         # Checked before tailoring: a resume (an LLM call) is wasted on a form

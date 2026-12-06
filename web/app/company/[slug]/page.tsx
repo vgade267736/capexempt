@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import { CATEGORY_LABEL, CATEGORY_COLOR, getJSON, fmt } from "../../lib";
+import { SIGNAL_LABEL, WorkAuth } from "../../components/WorkAuth";
 
 type Company = {
   employer: {
@@ -11,7 +12,8 @@ type Company = {
     verified: boolean; clearance: boolean; confidence: number; evidence: string[]; notes: string | null;
   };
   matched_jobs: { id: number; title: string; location: string | null; remote: boolean;
-    relevance: number; posted_on: string | null; url: string }[];
+    relevance: number; posted_on: string | null; url: string; signals: string[] }[];
+  work_auth: { postings: number; signals: Record<string, number>; excludes_you: string[] };
 };
 type Live = { jobs: { title: string; location: string | null; url: string; remote: boolean }[];
   error?: string; cached?: boolean };
@@ -63,6 +65,8 @@ export default function CompanyPage() {
         <Mini label="H-1B status" value={CATEGORY_LABEL[e.category] || e.category} sub={e.lca ? `${Math.round(e.confidence * 100)}% confidence` : "not a known sponsor"} />
         <Mini label="Job board" value={e.verified ? (e.ats || "live") : "—"} sub={e.verified ? "crawlable" : "not resolved"} />
       </div>
+
+      <WorkAuthCard d={data} />
 
       <div className="card" style={{ marginTop: 14 }}>
         <h3>{["higher_ed", "affiliated_nonprofit", "nonprofit_research", "gov_research"].includes(e.category) ? "Why this employer is likely cap-exempt" : "Where this company's data comes from"}</h3>
@@ -147,6 +151,44 @@ function JobTable({ rows, showScore, empty }: { rows: Row[]; showScore?: boolean
           ))}
         </tbody>
       </table>
+    </div>
+  );
+}
+
+// What we know about working here on (or without) a visa: the employer's H-1B
+// record and what its open postings say about sponsorship, citizenship and
+// clearance.
+function WorkAuthCard({ d }: { d: Company }) {
+  const e = d.employer;
+  const w = d.work_auth;
+  const order = ["sponsors", "no_sponsorship", "citizens_only", "us_persons", "clearance"];
+  const stated = order.filter((k) => w.signals[k]);
+  const capExempt = ["higher_ed", "affiliated_nonprofit", "nonprofit_research", "gov_research"].includes(e.category);
+  return (
+    <div className="card" style={{ marginTop: 14 }}>
+      <h3>Work authorization</h3>
+      <p className="cap">
+        From the employer&apos;s H-1B filings (if imported) and what its {w.postings.toLocaleString()} open posting{w.postings === 1 ? "" : "s"} with
+        a description say. Restrictions marked ✕ rule you out, based on your work-authorization answers.
+      </p>
+      <WorkAuth lca={e.lca} capExempt={capExempt} clearanceLab={e.clearance} />
+      {!e.lca && <p className="sub2" style={{ margin: "0 0 8px" }}>No H-1B filings on record for this employer.</p>}
+      {stated.length > 0 ? (
+        <ul className="wa-tally">
+          {stated.map((k) => {
+            const out = w.excludes_you.includes(k);
+            return (
+              <li key={k} className={out ? "out" : k === "sponsors" ? "good" : ""}>
+                <b>{w.signals[k].toLocaleString()}</b> of {w.postings.toLocaleString()} say: <b>{(out ? "✕ " : "") + SIGNAL_LABEL[k]}</b>
+              </li>
+            );
+          })}
+        </ul>
+      ) : (
+        <p className="sub2" style={{ margin: 0 }}>
+          {w.postings ? "None of its open postings mention sponsorship, citizenship or clearance." : "No open postings have been read yet, so their requirements aren't known."}
+        </p>
+      )}
     </div>
   );
 }

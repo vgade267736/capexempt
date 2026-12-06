@@ -132,13 +132,37 @@ board, verify it, crawl it):
 - **The curated seed** (`data/employers.yaml`, `seed`): known job boards for large
   employers whose sites need special handling (Amazon, Apple, Google), and clearance flags.
 
-**Eligibility comes from your own answers.** Every description is checked for hard
-restrictions: "we do not sponsor visas", "must be a US citizen", "active clearance
-required". A posting can state several; all are stored. Whether they hide it depends on
-who's looking (`eligibility.py`): someone who needs sponsorship can't take a
-no-sponsorship job; someone who isn't a US citizen (by their stated authorization basis)
-can't take a citizens-only or clearance role; a US citizen sees everything. The agent
-refuses to apply only when a restriction excludes *you*.
+**Work-authorization indicators.** Every description is read for what it says about who
+can be hired (`relevance.work_auth_signals`): sponsorship offered, no sponsorship, US
+citizens only, citizens *or* permanent residents (export-control "U.S. person" wording),
+and security clearance required. Job cards and company pages show these next to what's
+known about the employer: its H-1B filing record, cap-exempt status, and whether it's a lab
+whose technical roles usually need a clearance. The patterns were checked against ~21,700
+real postings, and the checks catch the traps found there:
+
+- "must be a U.S. citizen or national, U.S. permanent resident…" (597 postings) admits
+  green-card holders, so it is *not* "citizens only";
+- "WGU is not able to provide visa sponsorship" is a refusal, though it contains "provide
+  visa sponsorship", and "Sponsorship Available: No" is a structured field;
+- "without sponsorship for an export license" (Cloudflare) is about export licensing;
+- a clearance in a wish list ("it would be impressive if you have… active TS/SCI") is a
+  bonus, not a requirement.
+
+**Eligibility comes from your own answers** (`eligibility.py`). A posting can state several
+restrictions; all are recorded, and which ones hide it depends on the user:
+
+| You | Hidden by |
+|---|---|
+| need sponsorship | no sponsorship, citizens only, citizens or green card, clearance |
+| hold a temporary visa basis (OPT, H-1B…) | citizens only, citizens or green card, clearance |
+| are a green-card holder | citizens only, clearance |
+| are a US citizen | nothing |
+
+**Show ruled-out** brings those postings back into the feed, marked ✕ (so the meaning
+never rests on color alone), and their Apply button becomes "Rules you out". The agent
+itself refuses to apply to any posting whose restrictions exclude the user, whatever the
+dashboard sends. `jobsmith rescore` re-reads every stored description, so a rule change
+reaches postings already crawled.
 
 ### H-1B sponsors and cap-exempt employers
 

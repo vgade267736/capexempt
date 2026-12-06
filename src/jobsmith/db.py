@@ -141,6 +141,9 @@ class Job(Base):
     scores: Mapped[dict] = mapped_column(JSONB, default=dict)
     # Set when a posting explicitly rules out sponsorship, so it's never surfaced.
     disqualified: Mapped[str | None] = mapped_column(String(200))
+    # What the posting says about work authorization, as codes for the job
+    # card: sponsors, no_sponsorship, citizens_only, us_persons, clearance.
+    signals: Mapped[list] = mapped_column(JSONB, default=list)
     # The user passed on this posting in the feed; kept (not deleted) so a
     # re-crawl doesn't resurface it.
     hidden: Mapped[bool] = mapped_column(Boolean, default=False)
@@ -246,6 +249,7 @@ Session = sessionmaker()
 # (table, column, SQL type) for every column added after the first release.
 # Add new ones here alongside the model change.
 _ADDED_COLUMNS = [
+    ("jobs", "signals", "JSONB DEFAULT '[]'"),
     ("employers", "setup_note", "VARCHAR(300)"),
     ("inbox_messages", "body", "TEXT"),
     ("inbox_messages", "to_addr", "VARCHAR(300)"),
