@@ -25,6 +25,7 @@ filled answers kept, so the user can finish by hand.
 
 from __future__ import annotations
 
+import contextvars
 import datetime as dt
 import difflib
 import functools
@@ -64,6 +65,71 @@ class Field:
     needs_review: bool = False
     note: str = ""
     filled: bool = False
+
+
+# --- Live progress -------------------------------------------------------------
+# While a run is going, the application page shows what the agent is doing and
+# each answer as it lands, and offers "Stop applying". One reporter per run,
+# held in a context variable so the shared fill loop and the Workday path
+# report without every function passing it along.
+
+
+class Stopped(Exception):
+    """The user pressed Stop applying."""
+
+
+class Reporter:
+    def __init__(self, job_id: int):
+        self.job_id = job_id
+        self.fields: list[dict] = []
+        self.phase_name = "starting"
+
+    def _save(self) -> None:
+        with session() as s:
+            app = s.query(Application).filter_by(job_id=self.job_id).one_or_none()
+            if app is not None:
+                app.progress = {**(app.progress or {}), "phase": self.phase_name, "fields": self.fields}
+                s.commit()
+
+    def phase(self, name: str) -> None:
+        self.phase_name = name
+        self._save()
+
+    def field(self, f: "Field") -> None:
+        value = f.value or ""
+        if f.kind == "file" and value:
+            value = Path(value).name
+        self.fields.append({"label": f.label[:300], "value": value[:300], "source": f.source,
+                            "filled": f.filled, "needs_review": f.needs_review, "note": f.note[:200]})
+        self._save()
+
+    def check_stop(self) -> None:
+        with session() as s:
+            app = s.query(Application).filter_by(job_id=self.job_id).one_or_none()
+            if app is not None and app.stop_requested:
+                raise Stopped()
+
+
+_reporter: contextvars.ContextVar[Reporter | None] = contextvars.ContextVar("autofill_reporter", default=None)
+
+
+def _phase(name: str) -> None:
+    r = _reporter.get()
+    if r:
+        r.check_stop()
+        r.phase(name)
+
+
+def _start_run(job_id: int) -> Reporter:
+    r = Reporter(job_id)
+    with session() as s:
+        app = s.query(Application).filter_by(job_id=job_id).one_or_none()
+        if app is not None:
+            app.stop_requested = False
+            app.progress = {"phase": "starting", "fields": [], "started_at": utcnow().isoformat()}
+            s.commit()
+    _reporter.set(r)
+    return r
 
 
 # --- Answer bank ---------------------------------------------------------------
@@ -737,9 +803,12 @@ def _fill_one(frame, f: Field) -> None:
 
 
 def fill(frame, fields: list[Field]) -> None:
+    reporter = _reporter.get()
     for f in fields:
         if f.value in (None, ""):
             continue
+        if reporter:
+            reporter.check_stop()
         # A multi-checkbox group arrives from extract as kind "checkbox" with options.
         if f.kind == "checkbox" and f.options:
             f.kind = "checkbox_group"
@@ -749,6 +818,8 @@ def fill(frame, fields: list[Field]) -> None:
             f.filled = False
             f.needs_review = True
             f.note = f"couldn't fill: {type(exc).__name__}: {str(exc).splitlines()[0][:120]}"
+        if reporter:
+            reporter.field(f)
 
 
 def _open_form(page, url: str):
@@ -969,16 +1040,20 @@ def run_form(url: str, job: dict, resume_path: str | None, *, submit: bool, shot
     with sync_playwright() as pw:
         browser, page = _launch(pw)
         try:
+            _phase("opening")
             page, frame, fields = _open_form(page, url)
             lap("open")
+            _phase("reading")
             fields = extract(frame, url, job.get("ats_config"), fields)
             blockers = _blockers(frame, fields)
             lap("read")
+            _phase("answering")
             if approved is not None:
                 _apply_approved(fields, approved, resume_path, cover_path)
             elif not blockers:
                 plan(fields, prof, job, resume_path, cover_path, cover_text)
             lap("answer")
+            _phase("filling")
             if not blockers:
                 fill(frame, fields)
             lap("fill")
@@ -994,6 +1069,8 @@ def run_form(url: str, job: dict, resume_path: str | None, *, submit: bool, shot
                 elif flagged:
                     status, detail = "filled", f"Not submitted — {len(flagged)} answer(s) need your review."
                 else:
+                    # The last chance to stop: nothing is sent after a stop.
+                    _phase("submitting")
                     status, detail = _submit(page, frame)
                     shot = _screenshot(page, shot_name)
                     lap("submit")
@@ -1043,6 +1120,7 @@ def _run_workday(url, job, prof, resume_path, *, submit, shot_name, approved, co
         browser, page = _launch(pw)
         page.set_default_timeout(15_000)
         try:
+            _phase("opening")
             blocker = wd.open_apply(page, url) or wd.authenticate(page, url, job)
             lap("sign in")
             if blocker:
@@ -1058,6 +1136,7 @@ def _run_workday(url, job, prof, resume_path, *, submit, shot_name, approved, co
                     return result("needs_user", f"Workday didn't move past “{step}”. Finish it on the site.",
                                   collected, shot, page.url, [f"Stuck at {step}"])
                 steps.append(step)
+                _phase(f"Workday: {step}")
                 frame = page.main_frame
                 fields = extract(frame, page.url, {}, None)
                 if approved is not None:
@@ -1087,6 +1166,7 @@ def _run_workday(url, job, prof, resume_path, *, submit, shot_name, approved, co
                 elif flagged:
                     detail = f"Not submitted — {len(flagged)} answer(s) need your review."
                 else:
+                    _phase("submitting")
                     status, detail = wd.submit(page)
                     shot = _screenshot(page, shot_name)
                     lap("submit")
@@ -1132,6 +1212,7 @@ def prepare(job_id: int, submit: bool | None = None, profile_id: str | None = No
     if submit is None:
         submit = settings_mod.load().get("submit_mode") == "auto"
     _log(job_id, status="filling", msg=f"autofill started ({'auto-submit' if submit else 'review'} mode)")
+    _start_run(job_id)
     try:
         with session() as s:
             app = s.query(Application).filter_by(job_id=job_id).one()
@@ -1139,6 +1220,7 @@ def prepare(job_id: int, submit: bool | None = None, profile_id: str | None = No
         profile_id = profile_id or used or profile_mod.default_id()
         # A resume tailored from a different profile is the wrong resume.
         if not resume_path or not Path(resume_path).exists() or (used and used != profile_id):
+            _phase("tailoring")
             resume_path = apply_mod.apply_to_job(job_id, profile_id)["resume_path"]
             _log(job_id, status="filling")
         with session() as s:
@@ -1153,9 +1235,13 @@ def prepare(job_id: int, submit: bool | None = None, profile_id: str | None = No
         res = run_form(job["url"], job, resume_path, submit=submit, shot_name=str(job_id), profile_id=profile_id,
                        cover_path=cover_path if cover_path and Path(cover_path).exists() else None,
                        cover_text=cover_text)
+    except Stopped:
+        return _stopped(job_id, job["url"])
     except Exception as exc:
         _log(job_id, status="error", msg=f"autofill failed: {type(exc).__name__}: {str(exc)[:200]}")
         raise
+    finally:
+        _reporter.set(None)
     timing = ", ".join(f"{k} {v:g}s" for k, v in (res.get("timings") or {}).items())
     _log(
         job_id, status=res["status"], form=res["fields"], blockers=res["blockers"],
@@ -1164,6 +1250,26 @@ def prepare(job_id: int, submit: bool | None = None, profile_id: str | None = No
         msg=res["detail"] + (f" ({timing})" if timing else ""),
     )
     return res
+
+
+def _stopped(job_id: int, url: str) -> dict:
+    msg = "You stopped this application before it was submitted. Nothing was sent."
+    _log(job_id, status="stopped", blockers=[msg], msg=msg)
+    return {"status": "stopped", "detail": msg, "fields": [], "blockers": [msg], "missing": [],
+            "screenshot": None, "form_url": url, "timings": {}}
+
+
+def request_stop(job_id: int) -> bool:
+    """Ask a running application to stop; the agent sees it before its next
+    field and before submitting. Returns whether there was a run to stop."""
+    with session() as s:
+        app = s.query(Application).filter_by(job_id=job_id).one_or_none()
+        if app is None or app.status not in ("tailoring", "filling", "submitting"):
+            return False
+        app.stop_requested = True
+        app.log = (app.log or []) + ["stop requested"]
+        s.commit()
+    return True
 
 
 def submit_reviewed(job_id: int, values: dict[str, str | None]) -> dict:
@@ -1185,12 +1291,17 @@ def submit_reviewed(job_id: int, values: dict[str, str | None]) -> dict:
     ]
     bank_remember(remember)
     _log(job_id, status="submitting", msg=f"submitting reviewed answers ({len(remember)} remembered)")
+    _start_run(job_id)
     try:
         res = run_form(job["url"], job, resume_path, submit=True, shot_name=str(job_id), approved=values,
                        profile_id=profile_id, cover_path=cover_path)
+    except Stopped:
+        return _stopped(job_id, job["url"])
     except Exception as exc:
         _log(job_id, status="error", msg=f"submit failed: {type(exc).__name__}: {str(exc)[:200]}")
         raise
+    finally:
+        _reporter.set(None)
     _log(
         job_id, status=res["status"], form=res["fields"], screenshot_path=res["screenshot"],
         submitted_at=utcnow() if res["status"] == "submitted" else None, msg=res["detail"],

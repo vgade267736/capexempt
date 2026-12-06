@@ -586,6 +586,16 @@ some boards are decoded, and boilerplate repeated back to back is collapsed. A p
 jobsmith has only listed shows **Read it now**, which fetches its description on demand.
 `/jobs?job=<id>` links straight to a panel.
 
+**Watching an application.** While the agent works, the application's page shows it
+working: what it's doing now (tailoring the resume, opening the form, reading it, drafting
+answers, filling, submitting, or which Workday step), and each question with its answer as
+it goes in, marked ✓ filled, ! needs review or ✕ couldn't fill, with a count of answers
+reused from earlier applications. The agent writes this to `applications.progress` as it
+goes; the page polls it. **Stop applying** sets a flag the agent checks before every field
+and again right before submitting, so a stopped application is never sent (tested in
+auto-submit mode against a local form: it stopped at field 10 of 40 and the form received
+no submission). A stopped application shows what was filled and offers Start again.
+
 ## The autofill agent
 
 `jobsmith autofill <job_id>` (or **Autofill** in the Apply queue) opens the job's real

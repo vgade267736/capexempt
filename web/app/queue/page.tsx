@@ -12,7 +12,7 @@ type Mail = { id: number; subject: string; sender: string; kind: string; receive
 
 // The pipeline: where an application is between "the agent is on it" and done.
 const COLUMNS: { key: string; label: string; statuses: string[] }[] = [
-  { key: "progress", label: "In progress", statuses: ["queued", "tailoring", "tailored", "resume_review", "filling", "filled", "needs_user", "submitting", "error"] },
+  { key: "progress", label: "In progress", statuses: ["queued", "tailoring", "tailored", "resume_review", "filling", "filled", "needs_user", "submitting", "error", "stopped"] },
   { key: "applied", label: "Applied", statuses: ["submitted"] },
   { key: "assessment", label: "Assessment", statuses: ["assessment"] },
   { key: "interview", label: "Interview", statuses: ["interview"] },

@@ -134,7 +134,7 @@ export const PIPELINE = ["applied", "assessment", "interview", "offer"];
 export const APP_STATUS_TAG: Record<string, string> = {
   tailored: "", filled: "cat", submitted: "ok", interview: "ok", offer: "ok",
   needs_user: "warn", rejected: "warn", error: "warn", withdrawn: "",
-  resume_review: "warn", assessment: "ok", closed: "",
+  resume_review: "warn", assessment: "ok", closed: "", stopped: "warn",
 };
 export const APP_STATUS_LABEL: Record<string, string> = {
   tailoring: "Tailoring…", tailored: "Resume ready", filling: "Filling form…",
@@ -142,6 +142,7 @@ export const APP_STATUS_LABEL: Record<string, string> = {
   submitted: "Submitted", interview: "Interview", offer: "Offer", rejected: "Rejected",
   withdrawn: "Withdrawn", error: "Error", queued: "Queued",
   resume_review: "Approve resume", assessment: "Assessment", closed: "Closed",
+  stopped: "Stopped",
 };
 
 // Company filter options: everyone, H-1B sponsors, any cap-exempt employer,

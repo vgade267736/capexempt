@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { NetworkPanel } from "../../components/NetworkPanel";
+import { LiveApply, type LiveDetail } from "../../components/LiveApply";
 import {
   APP_STATUS_LABEL, APP_STATUS_TAG, RUNNING_STATUSES, getJSON, patchJSON, postJSON, putJSON,
 } from "../../lib";
@@ -16,6 +17,8 @@ type Detail = {
   form_url: string | null; status: string; has_resume: boolean; has_screenshot: boolean;
   form: FormField[]; blockers: string[]; updated_at: string | null; submitted_at: string | null;
   log: string[];
+  progress: LiveDetail["progress"]; stop_requested: boolean;
+  location: string | null; employer_slug: string; domain: string | null;
   profile_id: string | null; resume_approved: boolean; cover_letter: string | null;
   has_cover_letter_pdf: boolean; description: string | null;
   tailoring: {
@@ -61,7 +64,8 @@ export default function Review({ params }: { params: { jobId: string } }) {
   const running = !!d && RUNNING_STATUSES.includes(d.status);
   useEffect(() => {
     if (!running) return;
-    const t = setInterval(load, 2500);
+    // Fast enough that answers appear as they go in.
+    const t = setInterval(load, 1500);
     return () => clearInterval(t);
   }, [running, load]);
 
@@ -104,6 +108,8 @@ export default function Review({ params }: { params: { jobId: string } }) {
     );
   }
   if (!d) return <div className="loading">{err || "Loading…"}</div>;
+  // While the agent works, show it working; review comes after.
+  if (running) return <LiveApply d={d} onChange={load} />;
 
   const done = ["submitted", "assessment", "interview", "offer", "rejected", "withdrawn", "closed"].includes(d.status);
 
@@ -131,7 +137,20 @@ export default function Review({ params }: { params: { jobId: string } }) {
       </div>
 
       {err && <div className="banner" role="alert">{err}</div>}
-      {d.blockers.map((b) => (
+      {d.status === "stopped" ? (
+        <div className="card stopped-card" role="status">
+          <h3>You stopped this application</h3>
+          <p className="cap">Nothing was submitted. {(d.progress?.fields || []).length
+            ? `It had filled ${(d.progress.fields || []).length} answer${(d.progress.fields || []).length === 1 ? "" : "s"} before stopping:` : ""}</p>
+          {(d.progress?.fields || []).length > 0 && (
+            <ul className="ev">{(d.progress.fields || []).map((f, i) => <li key={i}><b>{f.label}</b>: {f.value || "—"}</li>)}</ul>
+          )}
+          <div className="toolbar" style={{ marginTop: 10, marginBottom: 0 }}>
+            <button className="btn primary" onClick={runAutofill}>Start again</button>
+            <a className="btn" href={d.form_url || d.url} target="_blank" rel="noreferrer">Apply on the site ↗</a>
+          </div>
+        </div>
+      ) : d.blockers.map((b) => (
         <div key={b} className="banner" role="status">
           {b} Your answers are saved below. Open the <a href={d.form_url || d.url} target="_blank" rel="noreferrer">application ↗</a> and finish it by hand.
         </div>
