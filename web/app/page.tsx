@@ -7,12 +7,10 @@ import { CATEGORY_LABEL, CATEGORY_COLOR, getJSON, fmt } from "./lib";
 type Overview = {
   kpis: { employers: number; crawlable: number; jobs: number; surfaced: number; disqualified: number; applications: number };
   by_category: { category: string; employers: number; sponsors: number; verified: number; jobs: number }[];
-  by_ats: { ats: string; count: number; verified: number }[];
+  by_ats: { ats: string; count: number; verified: number; has_connector: boolean }[];
   relevance: { bucket: string; lo: number; hi: number; count: number }[];
   top_employers: { slug: string; name: string; jobs: number; category: string }[];
 };
-
-const HAS_CONNECTOR = new Set(["workday", "greenhouse", "lever", "smartrecruiters"]);
 
 export default function Dashboard() {
   const [d, setD] = useState<Overview | null>(null);
@@ -35,8 +33,8 @@ export default function Dashboard() {
   const atsBars = d.by_ats.slice(0, 10).map((a) => ({
     name: a.ats,
     value: a.count,
-    color: HAS_CONNECTOR.has(a.ats) ? "var(--s1)" : "var(--muted)",
-    hint: `${a.ats}: ${a.count} employers${HAS_CONNECTOR.has(a.ats) ? ` (connector built, ${a.verified} live)` : " (detected, connector not built yet)"}`,
+    color: a.has_connector ? "var(--s1)" : "var(--muted)",
+    hint: `${a.ats}: ${a.count} employers${a.has_connector ? ` (connector built, ${a.verified} live)` : " (detected, connector not built yet)"}`,
   }));
 
   return (
@@ -57,8 +55,8 @@ export default function Dashboard() {
 
       <div className="grid cards-2" style={{ marginTop: 14 }}>
         <div className="card">
-          <h3>Open jobs by exemption category</h3>
-          <p className="cap">Which prong of the cap-exemption rule the employer falls under.</p>
+          <h3>Open jobs by employer type</h3>
+          <p className="cap">Which prong of the cap-exemption rule each employer falls under. Cap-subject employers go through the H-1B lottery.</p>
           <BarChart data={catBars} />
         </div>
         <div className="card">

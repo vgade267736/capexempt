@@ -1,19 +1,90 @@
 # capexempt
 
-Find and apply to jobs at cap-exempt H-1B employers — universities, university-affiliated
-nonprofits, research institutes and national labs, which are exempt from the H-1B lottery
-and can file petitions year-round.
+Find and apply to jobs at employers that sponsor H-1B visas, with **cap-exempt** employers
+flagged: universities, university-affiliated nonprofits, research institutes and national
+labs. Those are exempt from the H-1B lottery and can file petitions year-round. The feed
+covers every sponsor; one filter ("Cap-exempt only") narrows it back to the lottery-free ones.
 
-## Quick start
+It runs entirely on your own computer: your profile, resumes, applications and email stay
+in a local database, and the AI model is one you choose, with your own API key.
+
+> **Status:** works end to end for one person on their own machine. It is not a hosted
+> service, and it is not legal advice: cap-exempt status is decided by USCIS for each
+> petition, so treat every classification here as a lead to check.
+
+## Self-hosting quick start
+
+You need [Docker](https://docs.docker.com/get-docker/) (Docker Desktop on macOS or
+Windows), about 6 GB of disk, and an API key for one AI provider (Anthropic, OpenAI,
+Google Gemini or OpenRouter, which has free models).
+
+1. **Start it.**
+   ```bash
+   git clone <this repo> capexempt && cd capexempt
+   docker compose up -d --build        # first build takes 10-15 minutes (Chromium, fonts)
+   ```
+   The dashboard is at <http://localhost:3000>. If a port is taken, pick others:
+   `CAPEX_PORT=3100 CAPEX_API_PORT=8100 CAPEX_DB_PORT=5440 docker compose up -d`.
+   Everything listens on `127.0.0.1` only (see [SECURITY.md](SECURITY.md)).
+
+2. **Load the employer registry** from the Department of Labor's public H-1B data. dol.gov
+   doesn't allow automated downloads, so get the file in your browser: open the OFLC
+   [Performance Data page](https://www.dol.gov/agencies/eta/foreign-labor/performance),
+   download the latest **LCA Disclosure Data** file (`LCA_Disclosure_Data_FY2026_Q1.xlsx`
+   or newer; a few hundred MB), and put it in `data/`. Then:
+   ```bash
+   docker compose run --rm app capex import-lca data/LCA_Disclosure_Data_FY2026_Q1.xlsx
+   docker compose run --rm app capex seed      # curated overlay: known job boards, clearance flags
+   docker compose run --rm app capex domains   # find employers' websites (DOL data has none)
+   ```
+   Pass several quarters to `import-lca` at once to widen it; re-run it each quarter.
+
+3. **Find job boards and crawl.** Each step is safe to stop and re-run:
+   ```bash
+   docker compose run --rm app capex boards --top 1000     # Greenhouse / Lever / Ashby, by name
+   docker compose run --rm app capex detect --top 1500     # fingerprint each careers site's platform
+   docker compose run --rm app capex discover --detected   # verify Workday sites found
+   docker compose run --rm app capex verify                # verify the other platforms found
+   docker compose run --rm app capex jsonld --top 300      # careers sites publishing JobPosting data
+   docker compose run --rm app capex crawl                 # fetch and score postings
+   ```
+
+4. **Set yourself up** at <http://localhost:3000/onboarding>: upload your resume, pick target
+   roles, and add your AI provider key under **Settings**. To watch your email for
+   application replies, connect Gmail with Google sign-in (Settings walks you through a
+   one-time Google Cloud setup) or any IMAP mailbox.
+
+Then use **Jobs** to browse and apply, **Applications** to track, and **Inbox** for replies.
+Autopilot (Settings) can re-crawl and prepare applications on a schedule; by default every
+application stops for your review before it is submitted.
+
+Other commands:
 
 ```bash
-docker compose up -d db
-docker compose run --rm app capex import-ellis        # ~2,350 employers + LCA data
-docker compose run --rm app capex seed                # curated overlay: ATS hints, clearance flags
-docker compose run --rm app capex discover --top 250  # resolve live job boards
-docker compose run --rm app capex crawl               # fetch + score postings
-docker compose up -d web                              # http://localhost:8000  (dashboard on :3000)
+docker compose run --rm app capex coverage    # which job platforms hold the uncrawled H-1B filings
+docker compose run --rm app capex rescore     # after changing a profile's targets or skills
+docker compose run --rm app capex describe    # read descriptions for listing-only postings
+docker compose run --rm app capex inbox-sync  # check the application inbox now
+docker compose run --rm app capex --help      # everything else
 ```
+
+## Responsible use
+
+This tool fills in job applications for you, so it is built to behave like a careful person,
+not a bot farm:
+
+- **You review before anything is submitted** unless you switch submit mode to automatic,
+  and even then anything uncertain waits for you.
+- It **never solves CAPTCHAs or gets around bot checks**: a site that challenges it is left
+  for you to apply on directly. It identifies itself honestly (`capexempt/0.1`) and obeys
+  `robots.txt`.
+- Crawling is paced per site, and refusals (429s, Cloudflare challenges) back it off for a day.
+- Creating accounts on job sites (Workday) is opt-in. Some sites' terms forbid automated
+  applications or sign-ups; you are responsible for using it within the terms of the sites
+  you apply to.
+- With Gmail connected, it keeps only job-related mail and never changes your mailbox.
+- Never apply to a job you wouldn't apply to by hand: answers are drafted from your own
+  facts, and nothing it writes should claim experience you don't have.
 
 ## How it works
 
@@ -24,12 +95,25 @@ evidence trail, not a lookup — every employer carries a category (the four pro
 
 Two sources are layered:
 
-- **Ellis directory** (`import-ellis`) — ~2,350 employers with FEIN, NAICS, web domain, and
-  crucially `lca_filings`. An employer that is cap-exempt on paper but has never filed a
-  Labor Condition Application is a dead end; this is the field that separates the two.
-- **`data/employers.yaml`** (`seed`) — a hand-curated overlay carrying what Ellis doesn't
-  know: known ATS endpoints, and the `citizenship_risk` flag for labs like Sandia and
-  Lincoln Lab, where cap-exempt status is irrelevant because the work needs a clearance.
+- **DOL LCA disclosure data** (`import-lca`). Every H-1B petition starts with a Labor
+  Condition Application, and OFLC publishes all of them quarterly as public-domain
+  spreadsheets. Aggregated per employer, they give who sponsors, how often (certified
+  H-1B LCAs), at what pay (median annualized wage), and in which industry (six-digit NAICS).
+  An employer that is cap-exempt on paper but has never filed an LCA is a dead end; this is
+  the field that separates the two. Cap-exempt status is inferred from the NAICS code *and*
+  the name, because the code alone over-claims: NAICS 5417 (R&D) is mostly for-profit firms,
+  and a hospital (622) is exempt only when affiliated with a university. So a college needs
+  6113 or a university name; a research organization needs 5417, a research-institute name
+  and no "Inc."/"LLC"; a hospital needs an academic name; K-12 districts are cap-subject.
+  Everything else is `cap_subject`. The heaviest 3,000 sponsors are imported, plus every
+  cap-exempt one however small. DOL has no website field, so `capex domains` guesses each
+  employer's domain and accepts it only if that site's own homepage names the employer.
+  Measured against 300 known domains, about 97% of the domains it set were right, and it found one
+  for about a third (missing beats wrong: allen.com is not the Allen Institute).
+- **`data/employers.yaml`** (`seed`) — a hand-curated overlay carrying what the data doesn't
+  know: domains and known ATS endpoints for major employers, and the `citizenship_risk` flag
+  for labs like Sandia and Lincoln Lab, where cap-exempt status is irrelevant because the
+  work needs a clearance. A curated classification is never overwritten by an import.
 
 **Jobs come from ATS APIs, not scraping.** These employers don't have a "company website"
 application separate from their ATS — `jobs.yale.edu` *is* Workday with a Yale header, and the
@@ -37,7 +121,22 @@ apply URL we capture is the real one a human would reach. So the coverage questi
 "ATS vs. own site", it's *which ATS*. Fingerprinting the top ~150 sponsors turned up a long
 tail: Workday dominates (~94), then iCIMS, Oracle, Taleo, SuccessFactors, Cornerstone,
 SmartRecruiters, Phenom, PeopleAdmin, Avature, BrassRing. Connectors exist today for Workday,
-SmartRecruiters, Greenhouse and Lever; the rest are detected and queued.
+SmartRecruiters, Greenhouse, Lever, **Oracle Recruiting Cloud, iCIMS and Cornerstone** — which
+between them cover the great majority of the heaviest cap-exempt sponsors (Stanford, UCSF,
+Pitt-scale med centers, UCLA, Princeton, PNNL). Taleo and SuccessFactors are detected and
+queued. (Taleo turned out to have a JSON search behind its page and now has a connector;
+SuccessFactors still doesn't.) That holds for universities. Among the large cap-subject sponsors, several of the biggest
+(Amazon, Google, Apple, Meta) do run their own careers sites, which have their own
+connectors now (see Coverage below).
+
+Each of the newer connectors defeats a different anti-bot wrinkle. Oracle is embedded behind
+the university's own domain, so we scrape the real `*.fa.*.oraclecloud.com` host and `CX_n`
+site out of the careers page, then call its clean REST API. iCIMS ships in two generations:
+the modern one backs its UI with a JSON API on the branded domain (`careers.pnnl.gov/api/jobs`,
+descriptions inline), while the classic one is server-rendered HTML we parse directly.
+Cornerstone gates its search API behind a per-session Bearer token the SPA mints client-side,
+so we drive a headless browser once to capture the token and request template, then replay it
+page by page over plain HTTP.
 
 **`capex detect` fingerprints the ATS by watching a real browser** (Chromium via Playwright).
 Careers pages are JS-rendered shells with no fingerprint in their HTML, so we load the page,
@@ -45,6 +144,77 @@ follow it into the job search, and read the platform off the network traffic and
 Workday SPA can't render without calling `/wday/cxs/{tenant}/{site}/jobs`, which hands us the
 exact tenant and slug instead of us guessing them. This is also how we learned Broad runs
 Avature and Harvard runs SmartRecruiters, not the Workday the seed file assumed.
+
+**Companies mostly post on Greenhouse, Lever or Ashby**, and each keys its public API on a
+short board token that is almost always the domain root or the company name. So
+`capex boards` finds most of them with a few HTTP probes per employer, without a browser.
+Every hit is identity-checked against the board's own display name: Greenhouse's board API
+returns it, and Lever and Ashby board pages carry it in `<title>`. The match is on whole
+words, never substrings, so "Meta" can't claim "Metabolon". A partial match ("Ramp Jobs" ~
+"Ramp Business Corporation") is accepted only when the token came from the employer's own
+domain. Otherwise a guessed `capital` board belonging to a company called Capital would
+claim Capital One. Even a domain-derived token can collide. Greenhouse's `ramp` board
+belongs to a one-job company called "RAMP", while Ramp's real board is on Ashby. So every
+platform is probed, every board that passes the identity check is kept, and the winner is
+the exact name match, or failing that the board with the most open jobs.
+
+In practice (Dec 2026, top 2,400 sponsors imported): `capex boards` found live, identity-checked
+boards for 112 of 2,073 cap-subject employers (OpenAI, Stripe, Databricks, Datadog, Palantir...)
+and Workday discovery found 57 more (Cisco, Visa, CrowdStrike, Medtronic...). The rest mostly
+host jobs on their own sites (Amazon, Google, Microsoft, Apple) or on ATSes without a connector
+here. When several legal entities resolve to one board ("Point72 LP" and "Point72 Asset
+Management LP"), only the biggest sponsor owns it, so no posting is crawled twice.
+
+**Re-crawls only pay for what's new.** Greenhouse, Lever and Ashby return a whole board
+(descriptions included) in one request. Workday, Oracle, SmartRecruiters and classic iCIMS
+need one more request per posting. So each connector is told which ids are already stored
+with a description (`known`), and those postings skip that request. Re-crawling an
+83-posting SmartRecruiters board went from 85 requests (29s) to 2 (0.8s). Stored postings
+are prefetched in one query per employer, not one per posting.
+
+**Workday's 2,000 cap.** One Workday query returns at most 2,000 postings and reports
+`total` as exactly 2,000 when there are more. Past that offset it quietly serves early pages
+again. Measured Dec 2026: Leidos reported 2,000 while its job-family facet summed to 2,331;
+Michaels reported 2,000 of 3,938. The crawler reads the real size from the partitioning
+facets (`jobFamilyGroup`, `timeType`…). A capped query is split by those facets, second
+level if needed, and the slices are merged and de-duplicated. A crawl that still hits the
+cap is marked **truncated**, and closed-posting detection skips it. Before any of that, a
+server-side country facet keeps only US postings: the standard `locationCountry`, or a
+tenant's own country facet. That alone cut Salesforce's listing from 1,522 postings and 77
+requests to 571 and 30.
+
+**Three-bucket title screen.** Before a description request, each title is a clear no
+(dropped), a clear yes (described now) or unclear. Unclear titles are stored listing-only
+and described later, by a background pass (`capex describe`, and 50 per autopilot cycle) or
+on demand when the user applies. An overlap on generic job words alone counts as weak
+evidence: "Process Engineer" is not half a "Software Engineer". **Autopilot never autofills
+a posting whose description hasn't been read**, because the sponsorship disqualifier runs
+on the description.
+
+**Parallel, budgeted crawling.** `capex crawl --workers 6` crawls six employers at once.
+Each worker holds one employer, so there is one request in flight per tenant. Workers claim
+employers with `SELECT … FOR UPDATE SKIP LOCKED`, so a CLI crawl and autopilot never take
+the same board. All Workday requests share one token bucket (`ratelimit.WORKDAY`). It starts
+at 3 req/s with ±30% jitter, creeps up after successes and halves on a 429. A long
+`Retry-After` or a third 429 moves the tenant to the next cycle instead of stalling a
+worker. A 429 with `cf-mitigated: challenge` is a Cloudflare bot check: the crawler never
+tries to get past one, and holds that tenant off for 24 hours. An earlier version released
+and re-claimed failing tenants in a loop, hitting bot-checked hosts 85 times in seconds.
+Each employer is now tried once per run. Workday gets an honest user agent
+(`capexempt/0.1`), not a browser string.
+
+**Closed postings drop out, carefully.** A posting counts as open while it appeared in at
+least one of its employer's last two complete crawls (`job_is_open`: `last_seen >=
+employer.prev_crawled_at`). Crawl stamps are taken at crawl *start*. Three things never
+count as a complete crawl: a truncated listing, a `--limit` run, and a crawl that would close
+more than 30% of a board's open US postings at once. The last is held and rechecked next
+time, since an API hiccup is likelier than a third of a company's jobs vanishing overnight.
+Closed rows are kept, because applications point at them, but the feed and autopilot never
+show or apply to them.
+
+**Freshness.** Autopilot re-crawls the single-request boards every cycle and Workday in full
+once a day. Between full crawls it checks each Workday tenant's newest 2 pages (2–3
+requests), which catches new postings without counting as a complete crawl.
 
 For Workday specifically, `capex discover` also exploits a quirk of the API's failure modes:
 `422` means the tenant isn't on this shard, `404` means the tenant exists but the site slug is
@@ -57,16 +227,321 @@ University", and `ms` turned out to be a live Workday tenant belonging to a weal
 firm — so Michigan State, Mississippi State and Montana State all silently resolved to a
 stranger's postings. Endpoints must prove they belong to the employer before we trust them.
 
+## Coverage: finding where each employer's jobs live
+
+`capex coverage` ranks job platforms by the H-1B filings (LCA count) of the employers on
+them, and shows how much of each is crawlable. It decides what to build next. The first
+run (Dec 2026) put **19%** of all filings on crawlable boards. Most of the rest sat with
+employers whose platform hadn't been checked yet, then on detected Workday tenants that
+hadn't been verified, then on platforms with no connector: SuccessFactors (155k filings),
+Oracle (96k, connector exists but most configs were unresolved), Phenom (54k), Avature
+(42k), iCIMS and Taleo.
+
+**Fingerprinting, fast pass first.** `capex detect` used to load every careers page in
+Chromium: about 10 navigations with 2.5 s waits per employer, 3.5 employers a minute,
+7 hours for the top 1,500. Most careers pages link straight to their ATS, though, so a
+plain-HTTP pass now runs first (16 at a time): fetch the usual careers URLs and
+fingerprint where they redirect and every URL in the raw HTML. It settled about 430 of
+the first 1,500 employers in 12 minutes. Only the JavaScript shells that reveal nothing
+until their scripts run go to the browser. Results are saved as they come, so a
+stopped run resumes. A detected Workday link now keeps its shard (`wd5`), so verifying it
+costs one probe instead of seven; `capex discover --detected` verifies just those, three
+at a time, because nearly every probe of a real tenant lands and twelve at once draws 429s.
+
+**Schema.org JobPosting (`jsonld`).** Employers on their own careers site, or on a
+platform with no connector here, usually still publish each posting as JSON-LD, because
+that is how a job gets into Google's job search. One connector reads them: the sitemaps
+`robots.txt` lists (job-looking URLs first; event pages like "...-career-fair" excluded),
+then each posting page's JobPosting, including `responsibilities`/`qualifications`, where
+Meta keeps most of the text. `capex jsonld` tries it on the heaviest uncrawlable sponsors
+and keeps a site only if a real fetch returns postings whose `hiringOrganization` matches
+the employer (or the site is on the employer's own domain). It found Meta, Adobe (a
+Phenom site) and MD Anderson. Two traps it now avoids:
+
+- **Test environments in sitemaps.** Bank of America's sitemap lists every posting on
+  `careers-sit1`, a test system that serves postings like "rhb-test-nov-20". Sitemap URLs
+  must be on the sitemap's own site and never on a `sit`/`uat`/`dev`/`qa`/`staging` host,
+  so Bank of America is (correctly) not crawled.
+- **A limit counts postings, not pages.** Google's sitemap opens with a Waymo placeholder;
+  a one-page budget spent there made `verify` report "no postings".
+
+There is no listing API, so each new posting costs one page read (one a second, more if
+`Crawl-delay` asks). Titles are screened from the URL slug first, known postings are
+never re-read, and a crawl reads at most 300 pages per site and is marked truncated past
+that.
+
+**robots.txt, read correctly.** Python's `urllib.robotparser` takes the first matching rule
+(the standard takes the longest), treats `*` and `$` literally, and drops a bare `?` when
+it normalizes a rule. Google's `Disallow: /?` (the homepage with a query) became
+`Disallow: /`, which blocked the whole site. `capexempt/robots.py` implements RFC 9309
+instead: our own group, else `*`; longest match wins; Allow wins a tie; an absent
+robots.txt means no restrictions.
+
+**The big in-house sites.** Each has its own connector, attached through the seed overlay:
+
+- **Amazon** (`amazon`): the JSON behind amazon.jobs search, 100 postings a page with the
+  full description, so a crawl is the listing alone. The search stops at 10,000 results
+  while the US has ~12,500 postings, so it is split by state. Postings name the hiring
+  legal entity (Amazon.com Services, AWS, Amazon Data Services…). There is no entity
+  filter, so all of them land on Amazon.com Services LLC, the largest filer, with the
+  posting's own entity kept in `extra`.
+- **Apple** (`apple`): the US sitemap (~4,500 postings), and each posting page's React
+  Router hydration data for the full record.
+- **Google** (`google`): robots.txt disallows the paginated search but not job pages, so
+  the listing comes from the jobs sitemap and each page's first `AF_initDataCallback`
+  block. That block is a positional array, so every field is type-checked and a page that
+  doesn't fit is skipped. Postings for other Alphabet companies (Waymo, Verily) are
+  dropped: they file their own LCAs.
+- **Taleo** (`taleo`): the JSON the career section's own search page posts to, and each
+  posting's detail page, where Taleo keeps the description URL-encoded in a hidden
+  `initialHistory` field. Many Taleo customers have left (UnitedHealth and MD Anderson to
+  their own sites, Iowa and Zions to SelectMinds), so `resolve` accepts a tenant only if
+  its default section still serves a Taleo search that returns postings: 8 of the 22
+  detected employers (Pitt, UT Southwestern, Temple, WVU, Dallas ISD, HDR, Georgia State,
+  SMU). Schneider Electric's section reports 128 postings but lists none; it stays out.
+  Taleo sends a malformed gzip body to some clients, so requests ask for `identity`.
+- **Microsoft** is not covered. Its careers API answers this client with 429 from the first
+  request, and the older API host is gone.
+
 ## Status
 
-Working: employer registry, Workday/Greenhouse/Lever connectors, endpoint discovery,
-relevance scoring, sponsorship disqualifier, job feed, apply queue.
+Working: employer registry (cap-exempt and general H-1B sponsors), connectors for Workday,
+Greenhouse, Lever, Ashby, SmartRecruiters, Oracle, iCIMS, Cornerstone, Taleo, Amazon, Apple,
+Google and schema.org JobPosting sites, board-token
+discovery for Greenhouse/Lever/Ashby, endpoint discovery, offline city geocoding for the map,
+relevance scoring, sponsorship disqualifier, job feed, resume tailoring against a fact
+bank, apply queue, and the autofill agent (below) for forms that don't need an account
+(Greenhouse, Lever, Ashby and similar single-page forms).
 
-Next: resume tailoring against a fact bank, and Playwright-assisted autofill.
+Also working: resume profiles with profile-based matching, onboarding, honest/aggressive
+tailoring with diff review, cover letters, the email-driven tracker, autopilot, Workday
+account creation (built against a live tenant up to the account page; the steps after it
+run only once the user has set up an inbox and password), networking drafts, and level
+filters.
 
-## A note on "one-click apply"
+Coverage additions: Taleo, Amazon, Apple and Google connectors; a schema.org JobPosting connector for
+self-hosted careers sites (Meta, Adobe, MD Anderson so far); `capex coverage` for the ranking.
 
-Full auto-submit isn't the goal and mostly isn't achievable: Workday requires per-tenant
-accounts and email verification, and auto-submission violates most ATS terms. What this is
-built toward is **one click → tailored resume → form filled → you review → you submit**,
-which turns a 20-minute application into about 30 seconds.
+Not covered: Microsoft (its API refuses this client), PeopleAdmin (`robots.txt` disallows
+everything), and SuccessFactors, Phenom and Avature boards that publish no JobPosting data. Many Workday tenants answer this IP with a Cloudflare challenge; the crawler holds
+them for 24 hours and never tries to get past one.
+
+Next: a SuccessFactors connector (the largest platform without one, by filings), then
+Phenom and Avature.
+
+## Profiles, onboarding and matching
+
+**Resume profiles.** One candidate can have several resumes aimed at different roles ("ML
+Engineer", "Data Engineer"). What doesn't change between them, such as contact details,
+work authorization, preferences and how to apply, lives once in `data/candidate.yaml`. Each
+profile's resume content and target titles live in `data/profiles/<id>.yaml`. A legacy
+`profile.yaml` is split into that layout on first run. It is copied, never moved, so the
+original stays as a backup.
+
+**Matching comes from the profile** (`match.py`): 0.65 × title similarity to the profile's
+target titles, plus 0.35 × coverage of its skills. Titles are normalized first:
+"developer" = "engineer", "ML" = "machine learning", and level words are dropped, since
+seniority is a filter here, not a match. Every job stores a score per profile, so switching
+profile in the feed re-ranks instantly (`capex rescore` recomputes after edits; about 20s
+for 10k jobs). While a profile's targets are only *inferred* from past titles, it also keeps
+the old hand-written rules' score when that is higher. Without this, a resume whose titles
+say "Software Developer" buried the ML and HPC roles the user was actually after. Setting
+targets explicitly (onboarding, or the Resume page) makes matching purely profile-based.
+
+**Onboarding** (`/onboarding`) is a first-run flow. Until it's finished, a banner on the Jobs page
+links to it; it isn't in the navigation, because every answer it collects stays editable under
+Profile and Settings. Resume edits and auto-approve are in Settings → Applying. It walks through: resume, contact, work authorization
+(citizenship, sponsorship, basis such as OPT or STEM OPT with OPT stage and EAD date),
+preferences (in-person, hybrid or remote, relocation, levels, target roles, locations), how
+to apply, and voluntary EEO answers. "How to apply" covers:
+
+- **Resume changes:** *none* (sent as written, no LLM call), *honest* (select and reword
+  real facts; the default) or *aggressive* (also drafts bullets for uncovered requirements,
+  each marked unverified).
+- **Auto-approve edits:** off pauses the agent at `resume_review`. Review then shows a word
+  diff of each original fact against its tailored bullet. Bullets can be edited or dropped
+  and the PDF is re-rendered before anything is sent.
+- **Cover letters:** written from the fact bank, rendered to PDF with the bundled Chromium,
+  and attached wherever a form asks. Any sentence carrying a number that no cited fact
+  contains is dropped, because a fabricated metric is the worst thing a cover letter can
+  hold. The greeting is "Dear Hiring Team": employer names come from legal filings
+  ("Mongodb, INC.") and make poor salutations.
+
+## The Profile page
+
+`/profile` has five tabs.
+
+- **Resume.** A live preview of the profile's own resume, plus how it looks: RenderCV template
+  (9), font (17), size, left or justified alignment, section order, and **fit to one page**.
+  RenderCV has no such option, so a resume that spills over is re-rendered with tighter
+  size, spacing and margins, up to 4 steps, and never by dropping content. Every tailored
+  resume uses the same style. *Replace* imports a new file; *Original upload* shows that
+  file as uploaded. The preview re-renders only when the profile or style changed (a hash
+  of both).
+- **Cover letter.** On or off, standing instructions, and a letter the user wrote. That
+  letter is used for voice only; claims still have to come from the fact bank.
+- **Profile details.** Personal info (summary; first, middle and last name, which forms ask
+  for separately; a "still missing" list), preferences and target roles, education,
+  experience, **projects** (their bullets are facts that tailoring can pick), skills,
+  certifications, custom sections, and work authorization.
+- **Answers I remember.** Standing instructions scoped to resumes, cover letters or
+  applications ("Keep every bullet to two lines"), appended to the matching prompts. The
+  fact-bank rules still win on conflict. Also the answer bank learned from reviewed
+  forms, with Edit and Forget.
+- **Documents.** Photo, transcripts, references, diplomas and certificates, work samples,
+  other: at most 12 files and 40 MB, under `data/documents/` (gitignored). Autofill attaches
+  the matching kind when an upload field asks ("Unofficial transcript" gets the
+  transcript). Filenames that look like identity documents (passport, driver's licence,
+  SSN, I-94) are refused, in the browser and on the server.
+
+## Tracker, inbox and autopilot
+
+**The application inbox** is a dedicated address used only for applications, so the app
+never reads personal mail. The agent applies under it and `inbox.py` reads it over IMAP
+from this machine. Each email is classified in a fixed order: verification, job alert,
+rejection, closed, offer, assessment, interview, reminder, recruiter, confirmation. A
+rejection usually also says "thank you for applying", and a job alert is full of "apply now"
+and "interview", so order matters. The email is then matched to an application by sender
+domain, employer name and title, and the **tracker** moves forward. It never moves back: a
+late "we received your application" can't undo an interview. Verification codes and links
+are handed to the agent while it is signing up somewhere.
+
+**Gmail with Google sign-in** (`gmail.py`) is the default way in; IMAP with an app password
+remains for other providers. The user signs in once (OAuth with PKCE and a one-time `state`)
+and the app keeps a refresh token in the gitignored settings file. It asks for
+`gmail.readonly`, plus `gmail.send` only if the user allows replies, and never modifies the
+mailbox. A local app can't ship a shared OAuth client, so the user creates a "Desktop app"
+client in their own Google Cloud project once (Settings walks through it; a Desktop client
+needs no redirect URI registered). Two gotchas the setup steps call out: an app left in
+Google's "Testing" state gets refresh tokens that die after 7 days, so it should be
+published (unverified is fine for personal use); and a revoked or expired grant surfaces as
+"connect Gmail again" instead of failing silently. Reads use Gmail's history API: the first
+sync takes the last 30 days, then each check asks for messages added since the stored
+`historyId`, one request when nothing is new, with a fallback to the date window once Gmail
+has aged that history out. A Google account may be everyday mail, so with Gmail **only job
+mail is stored**. Anything classified "other" that matches no application is dropped. That
+includes, say, an Amazon order email, even though amazon.com is an employer here.
+
+**Monitoring.** A watcher thread in the API process checks the inbox every 5 minutes
+(configurable, or off), whether or not autopilot is on. A check asks the server only for
+UIDs above the last one seen (reset if the mailbox's `UIDVALIDITY` changes), so an idle check
+is one small round trip instead of re-downloading 30 days. The mailbox is opened read-only:
+read/unread lives in the database, and the app never marks mail read in the user's client.
+
+**The Inbox page** (`/inbox`) lists the mail by category (Interview, Recruiter, Assessment,
+Offer, Rejection, Reminder, Applied, Verification, Job alerts, Drafts) with unread counts,
+searches subject, sender and body server-side, and filters by receiving address. Each email
+shows as a company, not a sender. Princeton's "noreply@princeton.edu" becomes the employer
+whose domain sent it; a recruiter writing as jane.doe@roche.com becomes Roche; a platform
+sender (Greenhouse, Workday) falls back to the display name. The side panel shows the
+watcher's state, the companies applied to, and what needs action: interview invites,
+assessments, codes and recruiter mail from the last three weeks, plus applications waiting
+on the user. A reply can be drafted from the fact bank (bracketed placeholders for anything
+the facts don't hold, such as availability; it never accepts an offer or agrees terms). It is
+sent over SMTP only when the user presses Send, never with placeholders left in, and never
+to a no-reply address.
+
+**Autopilot** runs inside the API process and wakes every minute; the Settings toggle takes
+effect immediately. Each cycle:
+
+1. Checks the inbox for new mail (the watcher also does this on its own schedule).
+2. Re-crawls single-request boards (Greenhouse, Lever, Ashby, SmartRecruiters) every cycle
+   and paginated ones such as Workday once a day.
+3. Autofills the best matches first seen in the last 3 days, above a minimum match and
+   within a daily cap, following the submit mode.
+
+Candidates are filtered in SQL, not after the fact. The strongest matches were often all
+Workday jobs, and dropping them from an over-fetched page left nothing. It applies to at
+most two jobs per employer per cycle.
+
+**Workday accounts** (`workday_apply.py`). With an inbox and a job-site password set up, the
+agent goes through Apply → *Apply Manually* and creates (or signs into) the per-employer
+account, using `data-automation-id` selectors observed on a live tenant. It confirms the
+account from the inbox, then fills each wizard step: My Information, My Experience,
+Application Questions, Voluntary Disclosures. In review mode it stops at Review. Two things
+it never does: fill Workday's `beecatcher` input (a honeypot that flags bots; the form
+reader skips honeypots on every site) or attempt a bot check. Several Workday tenants (WGU,
+Intel) sit behind Cloudflare challenges for headless browsers, and those stay "apply on
+site". Account creation can conflict with an employer's terms of use; it is opt-in.
+
+**Networking** gives each posting search links for its recruiters, the hiring manager's
+team and alumni of the user's school. LinkedIn's terms forbid scraping, and a search in the
+user's own logged-in browser finds better people anyway. It also drafts a connection note
+(kept under LinkedIn's 300 characters in code), a short message and talking points, all
+from the fact bank.
+
+**Pass learns.** Passing on a posting sinks others with similar titles (up to −0.3 by
+title-word overlap) and, a little, others from an employer passed on repeatedly.
+
+## The job feed
+
+The Jobs page is a card feed ranked by match, with a side rail showing what's applied, in
+progress and up next. Some ranking choices are deliberate:
+
+- **US only (on by default).** An H-1B covers US work only, so postings located abroad
+  are hidden. That covers country names in any case ("Bangalore, INDIA") and Workday's
+  ISO-3 prefixes ("IND-Trivandrum"). US markers win: state names and codes ("Austin TX",
+  "New Mexico", "Atlanta, Georgia") keep a posting. Bare cities are kept too, because hiding
+  a real US job is worse than showing one extra.
+- **Employer spreading.** Strong matches tie at 100%, and one company with 40 of them used
+  to fill the first screen. Each further posting from the same employer ranks a little
+  lower (−0.04), so the first screen is a spread of employers.
+- **Tags are real words.** The relevance scorer stores regex patterns; the feed shows what
+  each one actually matched in the posting ("PyTorch", "SQL").
+- **Pass** hides a posting for good (`jobs.hidden`), so a re-crawl doesn't bring it back.
+- **Apply to the top 5** autofills the top five eligible cards one after another in a
+  single background task, never five browsers at once. It follows the Settings submit
+  mode. Account-gated postings (Workday and the like) link to the employer's site instead
+  of offering an autofill that can't work.
+
+## The autofill agent
+
+`capex autofill <job_id>` (or **Autofill** in the Apply queue) opens the job's real
+application form in headless Chromium, fills it, and stops for review. The review page
+shows every answer next to a screenshot of the filled form, so you can see exactly what
+the employer will receive. Settings → *Applying* chooses between **review before submit**
+(the default) and **submit automatically**.
+
+Each field is answered from the most certain source available, in this order:
+
+1. **Profile**: name, email, phone, links, current employer, school. These are
+   deterministic, and match only on short labels, so "Do you live in the city you listed?"
+   is never answered with a city.
+2. **Standing answers** (`application_answers` in the profile): work authorization,
+   sponsorship, relocation, start date, EEO. The answer is mapped onto whatever options the
+   form offers ("Yes, I will require sponsorship now or in the future").
+3. **Answer bank** (`data/answers.local.yaml`, gitignored): every non-contact answer you
+   approve at submit time, keyed by question text. The next form that asks the same
+   question gets your own words back, with no LLM call. Only near-exact question matches
+   count, because "Why this company?" must not reuse an answer written for a different
+   employer.
+4. **One LLM call** for everything left. It is grounded in the fact bank and written in
+   your voice, using your banked answers as style examples. The model returns a
+   confidence for each answer and may decline (`needs_user`). It is told never to invent
+   facts, figures, salary or attestations. Option answers are validated against the
+   form's real options.
+
+The form is read from the DOM in whichever frame holds it, because employer career sites
+often embed the ATS form in an iframe. For Greenhouse it is also merged with the job's
+public question schema (`boards-api…/jobs/{id}?questions=true`), which has the exact
+labels, required flags and dropdown options. Greenhouse's React-select dropdowns only
+render their options after a click.
+
+**Auto-submit is opt-in and conservative.** It submits only when no required field is
+empty, no answer is flagged, and nothing blocked the run. Anything doubtful falls back to
+review. It does not solve CAPTCHAs or create ATS accounts. A sign-in wall (Workday,
+Taleo, most Oracle tenants) or a visible CAPTCHA challenge becomes a `needs_user` status:
+the answers are kept so you can finish by hand. Submission is only reported as `submitted`
+when the ATS shows a confirmation. Auto-submission can also conflict with an ATS's terms of
+use, so review mode stays the default.
+
+## Contributing
+
+Issues and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for the
+development setup and the rules the code follows (verify a platform's real API before
+writing a connector, prove changes on live input, obey robots.txt).
+
+## License
+
+[GNU AGPL-3.0](LICENSE). You can use, change and share it freely. If you run a modified
+version as a service for other people, you must offer them its source code.

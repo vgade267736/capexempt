@@ -25,6 +25,13 @@ app.include_router(api_router)
 @app.on_event("startup")
 def _startup():
     init_db()
+    # Autopilot runs inside this process; it does nothing until enabled.
+    from . import autopilot, inbox
+
+    autopilot.start()
+    # The inbox watcher checks the application inbox every few minutes,
+    # whether or not autopilot is on.
+    inbox.start()
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -120,6 +127,26 @@ def one_click_apply(job_id: int):
                 a.log = (a.log or []) + [f"apply failed: {str(exc)[:200]}"]
                 s.commit()
     return RedirectResponse(f"/job/{job_id}", status_code=303)
+
+
+@app.get("/resume/adhoc/{token}")
+def resume_pdf_adhoc(token: str):
+    """Serve a resume tailored from a pasted JD (no Application row to look up)."""
+    import re
+
+    from fastapi.responses import FileResponse
+
+    from . import apply as apply_mod
+    from . import resume as resume_mod
+
+    # The token becomes a filesystem path, so accept only the shape we mint.
+    if not re.fullmatch(r"[0-9a-f]{16}", token):
+        return HTMLResponse("No resume yet.", status_code=404)
+
+    path = resume_mod.OUT / f"{apply_mod.ADHOC_PREFIX}{token}" / "resume.pdf"
+    if path.exists():
+        return FileResponse(str(path), media_type="application/pdf", filename="resume.pdf")
+    return HTMLResponse("No resume yet.", status_code=404)
 
 
 @app.get("/resume/{job_id}")

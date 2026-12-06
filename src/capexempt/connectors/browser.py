@@ -50,6 +50,8 @@ class BrowserConnector(Connector):
         limit: int | None = None,
         prescreen: Callable[[str], bool] | None = None,
         descriptions: bool = True,
+        known: set[str] | None = None,
+        describe: Callable[[str], bool] | None = None,
     ) -> list[RawJob]:
         from playwright.sync_api import sync_playwright
 

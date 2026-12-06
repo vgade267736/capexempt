@@ -24,6 +24,9 @@ from playwright.sync_api import sync_playwright
 
 from .db import Employer, session
 
+QUICK_UA = "capexempt/0.1 (personal job-search tool)"
+_ANY_URL = re.compile(r"""https?://[^\s"'<>\\)]+""")
+
 # Where a careers page tends to live, relative to the employer's main domain.
 CAREERS_PATHS = [
     "https://careers.{d}",
@@ -63,6 +66,7 @@ class Detection:
     ats: str | None = None
     config: dict = field(default_factory=dict)
     evidence: str | None = None
+    careers_url: str | None = None
     # "network" = the page actually called this endpoint to render itself.
     # "link"    = we only saw it in an <a href>, which may be a footer/vendor link.
     source: str = "link"
@@ -138,12 +142,13 @@ def _from_url(url: str) -> Detection | None:
         return Detection("successfactors", cfg, url)
 
     m = re.search(
-        r"https://([\w-]+)\.wd\d+\.myworkdayjobs\.com/(?:[a-z]{2}-[A-Z]{2}/)?([\w%-]+)", url
+        r"https://([\w-]+)\.(wd\d+)\.myworkdayjobs\.com/(?:[a-z]{2}-[A-Z]{2}/)?([\w%-]+)", url
     )
-    if m and m.group(2) and not re.fullmatch(r"[a-z]{2}-[A-Z]{2}", m.group(2)):
-        # A Workday careers link without the API call still names tenant + site,
-        # as long as we skip the optional /en-US/ locale segment.
-        return Detection("workday", {"tenant": m.group(1), "site": m.group(2)}, url)
+    if m and m.group(3) and not re.fullmatch(r"[a-z]{2}-[A-Z]{2}", m.group(3)):
+        # A Workday careers link without the API call still names tenant, site
+        # and shard, as long as we skip the optional /en-US/ locale segment.
+        # Keeping the shard saves verification six wasted probes.
+        return Detection("workday", {"tenant": m.group(1), "site": m.group(3), "host": m.group(2)}, url)
 
     m = re.search(r"([\w-]+)\.applytojob\.com|([\w-]+)\.workable\.com|([\w-]+)\.jobvite\.com", url)
     if m:
@@ -174,9 +179,14 @@ def _from_url(url: str) -> Detection | None:
     if m:
         return Detection("oracle", {}, url)
 
-    m = re.search(r"https://([\w-]+)\.recruitee\.com|([\w-]+)\.ashbyhq\.com", url)
+    # Ashby's board slug is the path segment after jobs.ashbyhq.com (or the
+    # embed's `?org=`); recruitee is a different platform with no connector.
+    m = re.search(r"jobs\.ashbyhq\.com/([\w.-]+)", url) or re.search(r"ashbyhq\.com/.*[?&]org(?:anizationHostedJobsPageName)?=([\w.-]+)", url)
     if m:
-        return Detection("ashby", {"tenant": m.group(1) or m.group(2)}, url)
+        return Detection("ashby", {"org": m.group(1)}, url)
+    m = re.search(r"https://([\w-]+)\.recruitee\.com", url)
+    if m:
+        return Detection("recruitee", {"tenant": m.group(1)}, url)
 
     m = re.search(r"https://([\w-]+)\.avature\.net", url)
     if m:
@@ -224,6 +234,7 @@ def detect_for(domain: str, browser, timeout_ms: int = 12000) -> Detection:
     )
     page = ctx.new_page()
     _sniff(page, seen)
+    careers: list[str] = []   # pages that looked like the careers site
 
     def scan_links() -> None:
         """Fingerprint every <a href> on the page.
@@ -247,6 +258,7 @@ def detect_for(domain: str, browser, timeout_ms: int = 12000) -> Detection:
             page.goto(url, timeout=timeout_ms, wait_until="domcontentloaded")
         except Exception:
             return False
+        careers.append(page.url)
         page.wait_for_timeout(2500)  # let the SPA make its API calls
         scan_links()
         if seen:
@@ -307,33 +319,124 @@ def detect_for(domain: str, browser, timeout_ms: int = 12000) -> Detection:
         except Exception:
             pass
 
-    # Drop hits whose only identifier is a vendor-generic hostname.
-    seen = [
-        d for d in seen
-        if not (
-            d.source == "link"
-            and (d.config.get("tenant") or "") in GENERIC_TENANTS
-        )
-    ]
+    seen = _filtered(seen)
+    landing = careers[0] if careers else None
     if not seen:
-        return Detection()
+        return Detection(careers_url=landing)
     seen.sort(key=lambda d: d.rank, reverse=True)
+    seen[0].careers_url = landing
     return seen[0]
 
 
-def detect_all(top: int = 100, workers: int = 4, only: str | None = None) -> list[dict]:
+def _filtered(seen: list[Detection]) -> list[Detection]:
+    """Drop link-only hits whose identifier is a vendor-generic hostname."""
+    return [d for d in seen if not (d.source == "link" and (d.config.get("tenant") or "") in GENERIC_TENANTS)]
+
+
+def quick_detect(domain: str, client) -> Detection | None:
+    """The cheap pass: fetch the usual careers URLs over plain HTTP and
+    fingerprint where they redirect to and every URL in the raw HTML, one link
+    deeper if needed. Most careers pages link straight to their ATS, so this
+    settles them in a second or two each; only JS shells that reveal nothing
+    until their scripts run need the browser. Returns None when it can't tell."""
+    import httpx
+
+    seen: list[Detection] = []
+    landing = None
+
+    def scan(url: str) -> str | None:
+        nonlocal landing
+        try:
+            r = client.get(url, timeout=10)
+        except httpx.HTTPError:
+            return None
+        if r.status_code >= 400:
+            return None
+        final = str(r.url)
+        landing = landing or final
+        # A redirect onto the ATS is as good as watching the page call it.
+        d = _from_url(final)
+        if d:
+            d.source = "network"
+            seen.append(d)
+        for u in _ANY_URL.findall(r.text[:500_000]):
+            d = _from_url(u)
+            if d:
+                seen.append(d)
+        return r.text
+
+    for tpl in CAREERS_PATHS[:6]:
+        url = tpl.format(d=domain)
+        if not resolves(url):
+            continue
+        html = scan(url)
+        if seen:
+            break
+        if not html:
+            continue
+        # One level deeper: the landing page's own "search jobs" links.
+        base = landing or url
+        host = urlparse(base).netloc
+        links = []
+        for m in re.finditer(r"""<a\b[^>]*href=["']([^"'#]+)["'][^>]*>(.*?)</a>""", html, re.I | re.S):
+            href, text = m.group(1), re.sub(r"<[^>]+>", " ", m.group(2))
+            if SEARCH_LINK.search(text) or re.search(r"/(jobs?|search|openings|positions)\b", href, re.I):
+                from urllib.parse import urljoin
+                full = urljoin(base, href)
+                if full.startswith("http") and (urlparse(full).netloc == host or _from_url(full)):
+                    links.append(full)
+        for h in list(dict.fromkeys(links))[:3]:
+            scan(h)
+            if seen:
+                break
+        if seen:
+            break
+
+    seen = _filtered(seen)
+    if not seen:
+        return None
+    seen.sort(key=lambda d: d.rank, reverse=True)
+    seen[0].careers_url = landing
+    return seen[0]
+
+
+def detect_all(top: int = 100, workers: int = 4, only: str | None = None, quick_workers: int = 16) -> list[dict]:
     """Fingerprint the ATS for employers we can't already crawl."""
     with session() as s:
         q = s.query(Employer).filter(Employer.domain.isnot(None))
         if only:
             q = q.filter(Employer.slug == only)
         else:
-            q = q.filter(Employer.ats_verified_at.is_(None))
+            # Each employer once: `detected_at` records the attempt whether or
+            # not a platform was found, so a long run resumes where it stopped.
+            q = q.filter(Employer.ats_verified_at.is_(None), Employer.detected_at.is_(None))
             q = q.order_by(Employer.lca_count.desc().nullslast()).limit(top)
         targets = [{"id": e.id, "slug": e.slug, "domain": e.domain} for e in q.all()]
 
     results: list[dict] = []
 
+    # Pass 1: plain HTTP, many at once (each is a few small requests).
+    import httpx
+
+    def quick(t: dict) -> dict | None:
+        with httpx.Client(headers={"User-Agent": QUICK_UA}, follow_redirects=True) as client:
+            try:
+                d = quick_detect(t["domain"], client)
+            except Exception:
+                d = None
+        if not d:
+            return None
+        r = {**t, "ats": d.ats, "config": d.config, "evidence": d.evidence, "careers_url": d.careers_url}
+        _save([r])
+        return r
+
+    with ThreadPoolExecutor(max_workers=quick_workers) as pool:
+        hits = [r for r in pool.map(quick, targets) if r]
+    results.extend(hits)
+    done = {r["id"] for r in hits}
+    targets = [t for t in targets if t["id"] not in done]
+
+    # Pass 2: the browser, for JS shells the HTML didn't give away.
     def work(batch: list[dict]) -> list[dict]:
         out = []
         with sync_playwright() as pw:
@@ -343,7 +446,9 @@ def detect_all(top: int = 100, workers: int = 4, only: str | None = None) -> lis
                     d = detect_for(t["domain"], browser)
                 except Exception:
                     d = Detection()
-                out.append({**t, "ats": d.ats, "config": d.config, "evidence": d.evidence})
+                r = {**t, "ats": d.ats, "config": d.config, "evidence": d.evidence, "careers_url": d.careers_url}
+                out.append(r)
+                _save([r])
             browser.close()
         return out
 
@@ -355,14 +460,21 @@ def detect_all(top: int = 100, workers: int = 4, only: str | None = None) -> lis
         for f in as_completed(futures):
             results.extend(f.result())
 
-    with session() as s:
-        for r in results:
-            if not r["ats"]:
-                continue
-            emp = s.get(Employer, r["id"])
-            emp.ats = r["ats"]
-            emp.ats_config = r["config"]
-            emp.notes = (emp.notes or "") + f" [ats detected: {r['evidence'][:120]}]"
-        s.commit()
-
     return results
+
+
+def _save(rows: list[dict]) -> None:
+    """Persist results as they come, so a stopped run keeps its work."""
+    import datetime as _dt
+
+    with session() as s:
+        for r in rows:
+            emp = s.get(Employer, r["id"])
+            emp.detected_at = _dt.datetime.now(_dt.timezone.utc)
+            emp.careers_url = r.get("careers_url") or emp.careers_url
+            # Never clobber an endpoint already verified against the live API.
+            if r["ats"] and not emp.ats_verified_at:
+                emp.ats = r["ats"]
+                emp.ats_config = r["config"]
+                emp.notes = (emp.notes or "") + f" [ats detected: {(r['evidence'] or '')[:120]}]"
+        s.commit()

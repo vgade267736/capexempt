@@ -642,3 +642,26 @@ employers:
     confidence: 0.85
     notes: Operated by Caltech — employees are Caltech employees, which is the cap-exempt hook
     ats: {type: custom, notes: "jpl.jobs"}
+
+  # ------------------------------------------- cap-subject, own careers sites
+  # Large sponsors on in-house careers sites with dedicated connectors. Amazon's
+  # postings span several of its LCA entities; they land on the largest filer.
+  # Microsoft is absent: its careers API answers this client with 429 (Dec 2026).
+  - slug: amazoncom-services-llc
+    name: Amazon.com Services LLC
+    domain: amazon.com
+    category: cap_subject
+    confidence: 0.75
+    ats: {type: amazon, country: USA}
+  - slug: apple-inc
+    name: Apple Inc.
+    domain: apple.com
+    category: cap_subject
+    confidence: 0.75
+    ats: {type: apple}
+  - slug: google-llc
+    name: Google LLC
+    domain: google.com
+    category: cap_subject
+    confidence: 0.75
+    ats: {type: google}

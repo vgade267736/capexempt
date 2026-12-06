@@ -1,13 +1,13 @@
 """Employer registry: merge sources, then resolve each employer's ATS endpoint.
 
 Two sources, deliberately layered:
-  - Ellis directory (`capex import-ellis`): ~2,350 employers, with LCA filing
-    counts and website domains. Breadth + proof they actually sponsor.
+  - DOL LCA disclosure data (`capex import-lca`): every H-1B sponsor's filing
+    counts, wages and NAICS code. Breadth + proof they actually sponsor.
   - data/employers.yaml (`capex seed`): a hand-curated overlay carrying the
-    things Ellis has no idea about — verified ATS endpoints and the
+    things that data has no idea about — verified ATS endpoints and the
     citizenship_risk flag for clearance-gated labs.
 
-The overlay attaches to an existing Ellis row when it can match one (by name),
+The overlay attaches to an existing imported row when it can match one (by name),
 so we don't end up with "Carnegie Mellon University" twice.
 """
 
@@ -56,7 +56,7 @@ def load_seed(path: Path = SEED) -> tuple[int, int]:
                 emp.exempt_evidence = [f"curated seed: {e['category']}"]
                 created += 1
             else:
-                # Ellis already knows this employer. Keep its LCA data and
+                # The import already knows this employer. Keep its LCA data and
                 # classification; only add what the overlay uniquely provides.
                 attached += 1
 
@@ -102,7 +102,7 @@ def tenant_guesses(emp: Employer) -> list[str]:
         if len(parts) > 2:  # medicine.yale.edu -> also try "yale"
             out.append(parts[-2])
 
-    # Curated seed slugs are short handles ("cmu"); Ellis slugs are long
+    # Curated seed slugs are short handles ("cmu"); imported slugs are long
     # sentences ("carnegie-mellon-university") and are useless as tenants.
     if "-" not in emp.slug:
         out.append(emp.slug)
@@ -171,9 +171,9 @@ def verify_connectors(only: str | None = None) -> list[tuple[str, str, int | str
 
     results: list[tuple[str, str, int | str]] = []
     with session() as s:
-        q = s.query(Employer).filter(
-            Employer.ats.isnot(None), Employer.ats != "workday", Employer.ats_config != {}
-        )
+        # No `ats_config != {}` filter: Oracle employers arrive with an empty
+        # config and only get a concrete endpoint from resolve() below.
+        q = s.query(Employer).filter(Employer.ats.isnot(None), Employer.ats != "workday")
         if only:
             q = q.filter(Employer.slug == only)
 
@@ -181,6 +181,24 @@ def verify_connectors(only: str | None = None) -> list[tuple[str, str, int | str
             conn = connectors.get(emp.ats)
             if conn is None:
                 continue  # platform detected, but no connector written yet
+
+            # Discover/complete the endpoint (host, site number) if the connector
+            # needs it, and persist so the crawl reuses it instead of re-probing.
+            try:
+                resolved = conn.resolve(
+                    dict(emp.ats_config or {}),
+                    {"domain": emp.domain, "name": emp.name, "slug": emp.slug},
+                )
+            except Exception as exc:
+                emp.ats_verified_at = None
+                results.append((emp.slug, emp.ats, f"resolve error: {str(exc)[:32]}"))
+                continue
+            if resolved is None:
+                emp.ats_verified_at = None
+                results.append((emp.slug, emp.ats, "unresolved"))
+                continue
+            emp.ats_config = resolved
+
             try:
                 jobs = conn.fetch(emp.ats_config, limit=1)
             except Exception as exc:
@@ -198,7 +216,8 @@ def verify_connectors(only: str | None = None) -> list[tuple[str, str, int | str
 
 
 def discover(
-    only: str | None = None, top: int | None = None, workers: int = 12
+    only: str | None = None, top: int | None = None, workers: int = 12, category: str | None = None,
+    detected: bool = False,
 ) -> list[tuple[str, str, int]]:
     """Resolve and persist a live Workday endpoint per employer.
 
@@ -214,8 +233,16 @@ def discover(
         if only:
             q = q.filter(Employer.slug == only)
         else:
-            # Skip employers already known to use some other ATS.
-            q = q.filter((Employer.ats == "workday") | (Employer.ats.is_(None)))
+            if detected:
+                # Just the fingerprinted tenants still waiting on a check:
+                # cheap (one probe each) and the highest-yield discovery there is.
+                q = q.filter(Employer.ats == "workday", Employer.ats_verified_at.is_(None),
+                             Employer.detected_at.isnot(None))
+            else:
+                # Skip employers already known to use some other ATS.
+                q = q.filter((Employer.ats == "workday") | (Employer.ats.is_(None)))
+            if category:
+                q = q.filter(Employer.exempt_category == category)
             q = q.order_by(Employer.lca_count.desc().nullslast())
             if top:
                 q = q.limit(top)
@@ -232,12 +259,14 @@ def discover(
         ]
 
     results: list[dict] = []
-    with ThreadPoolExecutor(max_workers=workers) as pool:
+    # Detected tenants are real Workday sites, not guesses that mostly 422:
+    # nearly every probe lands, so fewer at once keeps Workday from answering 429.
+    with ThreadPoolExecutor(max_workers=3 if detected else workers) as pool:
         futures = [pool.submit(_resolve_one, t) for t in tasks]
         for f in as_completed(futures):
             results.append(f.result())
 
-    # Ellis lists some organizations under several FEINs ("washington-university"
+    # The LCA data lists some organizations under several legal names ("washington-university"
     # and "washington-university-in-st-louis"), and they resolve to one job
     # board. Left alone, every posting gets crawled and shown twice. The rows are
     # genuinely distinct legal entities, so we keep them — but only the biggest

@@ -1,32 +1,37 @@
 "use client";
 import { useEffect, useState } from "react";
 import { USMap, MapPoint } from "../components/USMap";
-import { CATEGORY_LABEL, CATEGORY_COLOR, getJSON } from "../lib";
+import { CATEGORY_LABEL, CATEGORY_COLOR, CATEGORY_FILTERS, getJSON } from "../lib";
 
 export default function MapPage() {
   const [points, setPoints] = useState<MapPoint[]>([]);
   const [onlyVerified, setOnlyVerified] = useState(true);
+  const [category, setCategory] = useState("");
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     setLoading(true);
-    getJSON<MapPoint[]>(`/api/map?only_verified=${onlyVerified}`).then((d) => {
+    const p = new URLSearchParams({ only_verified: String(onlyVerified), category });
+    getJSON<MapPoint[]>(`/api/map?${p}`).then((d) => {
       setPoints(d); setLoading(false);
     });
-  }, [onlyVerified]);
+  }, [onlyVerified, category]);
 
-  const cats = ["higher_ed", "affiliated_nonprofit", "nonprofit_research", "gov_research"];
+  const cats = ["higher_ed", "affiliated_nonprofit", "nonprofit_research", "gov_research", "cap_subject"];
 
   return (
     <>
       <div className="head">
         <div>
           <h1>Map</h1>
-          <p>Cap-exempt employers across the US. Filled dots have a live job board; click any to see its openings.</p>
+          <p>H-1B sponsors across the US, colored by whether they are cap-exempt. Large dots have a live job board. Click any dot to see its openings.</p>
         </div>
       </div>
 
       <div className="toolbar">
+        <select aria-label="Filter by employer type" value={category} onChange={(e) => setCategory(e.target.value)}>
+          {CATEGORY_FILTERS.map(([k, v]) => <option key={k || "all"} value={k}>{v}</option>)}
+        </select>
         <label className="check">
           <input type="checkbox" checked={onlyVerified} onChange={(e) => setOnlyVerified(e.target.checked)} />
           Only employers with a live job board
@@ -45,7 +50,8 @@ export default function MapPage() {
           </span>
         </div>
         <p className="cap" style={{ marginTop: 12 }}>
-          Markers sit at each employer’s state center (spread apart for legibility), not their exact street address.
+          Markers sit at each employer’s city (slightly spread so co-located schools don’t overlap), not their exact
+          street address; a few without a matched city fall back to their state center. Scroll to zoom.
           Map data © OpenStreetMap contributors.
         </p>
       </div>

@@ -3,3 +3,29 @@ __pycache__/
 *.pyc
 out/
 .env
+
+# Local secrets & personal data — never commit
+data/settings.local.yaml
+data/profile.yaml
+data/candidate.yaml
+data/profiles/
+data/answers.local.yaml
+data/memories.local.yaml
+data/documents/
+data/ats_accounts.local.yaml
+data/autopilot.local.json
+data/inbox_state.local.json
+data/*.backup.yaml
+data/*.local.*
+
+# OS and tooling noise
+.DS_Store
+worktrees/
+node_modules/
+.next/
+*.egg-info/
+.claude/settings.local.json
+
+# DOL disclosure downloads (large, public, re-downloadable)
+data/*.xlsx
+data/*.csv

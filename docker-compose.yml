@@ -6,7 +6,9 @@ services:
       POSTGRES_PASSWORD: capex
       POSTGRES_DB: capex
     ports:
-      - "5433:5432"   # 5433 on the host to avoid colliding with a local Postgres
+      # Host-side port only (containers use db:5432). 5432 and 5433 are both
+      # commonly taken by host Postgres installs (Homebrew, the EDB installer).
+      - "127.0.0.1:${CAPEX_DB_PORT:-5434}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -23,6 +25,7 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg://capex:capex@db:5432/capex
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
     volumes:
       - ./src:/app/src
       - ./data:/app/data
@@ -37,11 +40,17 @@ services:
         condition: service_healthy
     environment:
       DATABASE_URL: postgresql+psycopg://capex:capex@db:5432/capex
+      # Where the browser reaches the dashboard: Google sign-in returns here.
+      CAPEX_PUBLIC_URL: http://localhost:${CAPEX_PORT:-3000}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+    # Bound to this machine only: the app has no login, and it holds your
+    # resume, applications and email. Don't expose it on a network.
     ports:
-      - "8000:8000"
+      - "127.0.0.1:${CAPEX_API_PORT:-8000}:8000"
     volumes:
       - ./src:/app/src
+      - ./data:/app/data
       - ./out:/app/out
     command: ["uvicorn", "capexempt.web:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
 
@@ -52,7 +61,7 @@ services:
     environment:
       API_URL: http://web:8000     # server-side proxy target for /api and /resume
     ports:
-      - "3000:3000"
+      - "127.0.0.1:${CAPEX_PORT:-3000}:3000"
     volumes:
       - ./web:/app
       - /app/node_modules          # keep the image's installed deps

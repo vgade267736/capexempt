@@ -28,6 +28,8 @@ class SmartRecruitersConnector(Connector):
         limit: int | None = None,
         prescreen: Callable[[str], bool] | None = None,
         descriptions: bool = True,
+        known: set[str] | None = None,
+        describe: Callable[[str], bool] | None = None,
     ) -> list[RawJob]:
         company = config["company"]
         base = f"https://api.smartrecruiters.com/v1/companies/{company}/postings"
@@ -73,6 +75,14 @@ class SmartRecruitersConnector(Connector):
         # Full ad text is a per-posting call; only spend it on survivors.
         with httpx.Client(headers=UA, timeout=30) as client:
             for job in jobs[: limit or len(jobs)]:
+                if known and job.external_id in known:
+                    # Already stored with its description: re-crawls only pay
+                    # a request for postings they haven't seen.
+                    job.extra["known"] = True
+                    continue
+                if describe and not describe(job.title):
+                    job.extra["listing_only"] = True
+                    continue
                 try:
                     d = client.get(f"{base}/{job.external_id}")
                     if d.status_code != 200:
@@ -88,3 +98,19 @@ class SmartRecruitersConnector(Connector):
                 time.sleep(0.15)
 
         return jobs
+
+    def fetch_one(self, config: dict, url: str, external_id: str | None = None) -> RawJob | None:
+        """One posting's description by id (lazy fetch)."""
+        if not external_id:
+            return None
+        base = f"https://api.smartrecruiters.com/v1/companies/{config['company']}/postings"
+        try:
+            d = httpx.get(f"{base}/{external_id}", headers=UA, timeout=30)
+            if d.status_code != 200:
+                return None
+            sections = d.json().get("jobAd", {}).get("sections", {})
+        except (httpx.HTTPError, ValueError):
+            return None
+        parts = [sections.get(k, {}).get("text", "") for k in ("jobDescription", "qualifications", "additionalInformation")]
+        text = html_to_text("\n".join(p for p in parts if p))
+        return RawJob(external_id=external_id, title="", url=url, description=text) if text else None
