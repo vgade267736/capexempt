@@ -19,8 +19,10 @@ contact:
 # fill work-authorization and EEO fields without stopping to ask you each time.
 application_answers:
   work_authorized_us: true
-  requires_sponsorship: true          # true for H-1B candidates — the whole point
-  sponsorship_note: "Requires H-1B sponsorship; targeting cap-exempt employers."
+  # true if you need a visa (e.g. H-1B): jobs that rule out sponsorship are
+  # then hidden, and the Jobs page starts on H-1B sponsors.
+  requires_sponsorship: false
+  sponsorship_note: ""                # free-text answer for visa questions, if any
   willing_to_relocate: true
   earliest_start_date: "2 weeks"
   # EEO / demographic questions are optional to answer; "decline" is always valid.

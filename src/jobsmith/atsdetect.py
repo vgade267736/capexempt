@@ -24,7 +24,7 @@ from playwright.sync_api import sync_playwright
 
 from .db import Employer, session
 
-QUICK_UA = "capexempt/0.1 (personal job-search tool)"
+QUICK_UA = "jobsmith/0.1 (personal job-search tool)"
 _ANY_URL = re.compile(r"""https?://[^\s"'<>\\)]+""")
 
 # Where a careers page tends to live, relative to the employer's main domain.
@@ -98,7 +98,7 @@ def _from_url(url: str) -> Detection | None:
         )
 
     m = re.search(r"boards-api\.greenhouse\.io/v1/boards/([\w-]+)", url) or re.search(
-        r"job-boards\.greenhouse\.io/([\w-]+)", url
+        r"(?:job-)?boards(?:\.eu)?\.greenhouse\.io/(?!embed\b)([\w-]+)", url
     )
     if m:
         return Detection("greenhouse", {"board": m.group(1)}, url)

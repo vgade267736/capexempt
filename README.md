@@ -1,16 +1,31 @@
-# capexempt
+# jobsmith
 
-Find and apply to jobs at employers that sponsor H-1B visas, with **cap-exempt** employers
-flagged: universities, university-affiliated nonprofits, research institutes and national
-labs. Those are exempt from the H-1B lottery and can file petitions year-round. The feed
-covers every sponsor; one filter ("Cap-exempt only") narrows it back to the lottery-free ones.
+An open-source job-application agent that runs on your own computer. Tell it which
+companies you want to work at; it finds their job boards, ranks every opening against your
+profile, tailors your resume, fills in the application forms, and tracks the replies in
+your inbox. Nothing is submitted until you've reviewed it (unless you turn that off).
 
-It runs entirely on your own computer: your profile, resumes, applications and email stay
-in a local database, and the AI model is one you choose, with your own API key.
+- **Any company.** Add companies by name or careers-page URL; jobsmith finds their
+  Greenhouse, Lever, Ashby, Workday, Oracle, iCIMS, Taleo, SmartRecruiters or other job
+  board, or reads the JobPosting data on their own careers site.
+- **Ranked for you.** Each posting is scored against your target roles and skills, and
+  postings whose stated restrictions rule you out (based on your own work-authorization
+  answers) are hidden.
+- **Applies for you.** An autofill agent fills real application forms from your profile
+  and a bank of your answers, and stops for review before submitting.
+- **Tracks replies.** Connect Gmail (Google sign-in, read-only) or any IMAP inbox, and
+  confirmations, interview invites, assessments and rejections move your applications
+  forward on their own.
+- **Visa sponsorship as a filter.** If you need an H-1B, import the Department of Labor's
+  public filing data to see which companies sponsor, how often and at what pay, and which
+  are cap-exempt (universities, research nonprofits, national labs: no lottery).
+
+Your profile, resumes, applications and email stay in a local database, and the AI model
+is one you choose, with your own API key.
 
 > **Status:** works end to end for one person on their own machine. It is not a hosted
-> service, and it is not legal advice: cap-exempt status is decided by USCIS for each
-> petition, so treat every classification here as a lead to check.
+> service. H-1B classifications are inferences to check, not legal advice: USCIS decides
+> cap-exempt status for each petition.
 
 ## Self-hosting quick start
 
@@ -20,52 +35,64 @@ Google Gemini or OpenRouter, which has free models).
 
 1. **Start it.**
    ```bash
-   git clone https://github.com/vgade267736/capexempt.git && cd capexempt
+   git clone https://github.com/vgade267736/jobsmith.git && cd jobsmith
    docker compose up -d --build        # first build takes 10-15 minutes (Chromium, fonts)
    ```
    The dashboard is at <http://localhost:3000>. If a port is taken, pick others:
-   `CAPEX_PORT=3100 CAPEX_API_PORT=8100 CAPEX_DB_PORT=5440 docker compose up -d`.
+   `JOBSMITH_PORT=3100 JOBSMITH_API_PORT=8100 JOBSMITH_DB_PORT=5440 docker compose up -d`.
    Everything listens on `127.0.0.1` only (see [SECURITY.md](SECURITY.md)).
 
-2. **Load the employer registry** from the Department of Labor's public H-1B data. dol.gov
-   doesn't allow automated downloads, so get the file in your browser: open the OFLC
-   [Performance Data page](https://www.dol.gov/agencies/eta/foreign-labor/performance),
-   download the latest **LCA Disclosure Data** file (`LCA_Disclosure_Data_FY2026_Q1.xlsx`
-   or newer; a few hundred MB), and put it in `data/`. Then:
-   ```bash
-   docker compose run --rm app capex import-lca data/LCA_Disclosure_Data_FY2026_Q1.xlsx
-   docker compose run --rm app capex seed      # curated overlay: known job boards, clearance flags
-   docker compose run --rm app capex domains   # find employers' websites (DOL data has none)
-   ```
-   Pass several quarters to `import-lca` at once to widen it; re-run it each quarter.
+2. **Set yourself up** at <http://localhost:3000/onboarding>: upload your resume, pick target
+   roles, answer the work-authorization questions, and add your AI provider key under
+   **Settings**.
 
-3. **Find job boards and crawl.** Each step is safe to stop and re-run:
+3. **Add the companies you want to work at.** On the **Companies** page, type a name (and
+   optionally its careers page URL); jobsmith finds the job board and fetches the openings.
+   Or from the command line:
    ```bash
-   docker compose run --rm app capex boards --top 1000     # Greenhouse / Lever / Ashby, by name
-   docker compose run --rm app capex detect --top 1500     # fingerprint each careers site's platform
-   docker compose run --rm app capex discover --detected   # verify Workday sites found
-   docker compose run --rm app capex verify                # verify the other platforms found
-   docker compose run --rm app capex jsonld --top 300      # careers sites publishing JobPosting data
-   docker compose run --rm app capex crawl                 # fetch and score postings
+   docker compose run --rm app jobsmith add-company "Stripe"
+   docker compose run --rm app jobsmith add-company "Acme" --url https://acme.com/careers
+   docker compose run --rm app jobsmith import-companies data/companies.txt   # one per line, or "Name, URL"
    ```
 
-4. **Set yourself up** at <http://localhost:3000/onboarding>: upload your resume, pick target
-   roles, and add your AI provider key under **Settings**. To watch your email for
-   application replies, connect Gmail with Google sign-in (Settings walks you through a
-   one-time Google Cloud setup) or any IMAP mailbox.
+4. **Apply.** **Jobs** lists the openings ranked for you; **Applications** tracks each one;
+   **Inbox** shows the replies once you connect your email in **Settings** (Gmail via
+   Google sign-in, or IMAP). **Autopilot** (Settings) can re-crawl and prepare applications
+   on a schedule; by default each one waits for your review before it is submitted.
 
-Then use **Jobs** to browse and apply, **Applications** to track, and **Inbox** for replies.
-Autopilot (Settings) can re-crawl and prepare applications on a schedule; by default every
-application stops for your review before it is submitted.
+### Optional: H-1B sponsor data (for visa seekers)
+
+To see which employers sponsor H-1B visas, and which are cap-exempt, load the Department
+of Labor's public filing data. dol.gov doesn't allow automated downloads, so get the file
+in your browser: open the OFLC [Performance Data page](https://www.dol.gov/agencies/eta/foreign-labor/performance),
+download the latest **LCA Disclosure Data** file (`LCA_Disclosure_Data_FY2026_Q1.xlsx` or
+newer; a few hundred MB), and put it in `data/`. Then:
+
+```bash
+docker compose run --rm app jobsmith import-lca data/LCA_Disclosure_Data_FY2026_Q1.xlsx
+docker compose run --rm app jobsmith seed                  # curated overlay: known job boards, clearance flags
+docker compose run --rm app jobsmith domains               # find sponsors' websites (DOL data has none)
+docker compose run --rm app jobsmith boards --top 1000     # Greenhouse / Lever / Ashby boards, by name
+docker compose run --rm app jobsmith detect --top 1500     # fingerprint each careers site's platform
+docker compose run --rm app jobsmith discover --detected   # verify the Workday sites found
+docker compose run --rm app jobsmith verify                # verify the other platforms found
+docker compose run --rm app jobsmith jsonld --top 300      # careers sites publishing JobPosting data
+docker compose run --rm app jobsmith crawl                 # fetch and score postings
+```
+
+The **Jobs** page then offers **Sponsors H-1B** and **Cap-exempt** filters; if your
+onboarding answers say you need sponsorship, it starts on sponsors. Re-run `import-lca`
+each quarter (pass several quarters at once to widen it).
 
 Other commands:
 
 ```bash
-docker compose run --rm app capex coverage    # which job platforms hold the uncrawled H-1B filings
-docker compose run --rm app capex rescore     # after changing a profile's targets or skills
-docker compose run --rm app capex describe    # read descriptions for listing-only postings
-docker compose run --rm app capex inbox-sync  # check the application inbox now
-docker compose run --rm app capex --help      # everything else
+docker compose run --rm app jobsmith crawl       # re-fetch every company's jobs
+docker compose run --rm app jobsmith coverage    # which job platforms hold the uncrawlable companies
+docker compose run --rm app jobsmith rescore     # after changing a profile's targets or skills
+docker compose run --rm app jobsmith describe    # read descriptions for listing-only postings
+docker compose run --rm app jobsmith inbox-sync  # check the application inbox now
+docker compose run --rm app jobsmith --help      # everything else
 ```
 
 ## Responsible use
@@ -76,7 +103,7 @@ not a bot farm:
 - **You review before anything is submitted** unless you switch submit mode to automatic,
   and even then anything uncertain waits for you.
 - It **never solves CAPTCHAs or gets around bot checks**: a site that challenges it is left
-  for you to apply on directly. It identifies itself honestly (`capexempt/0.1`) and obeys
+  for you to apply on directly. It identifies itself honestly (`jobsmith/0.1`) and obeys
   `robots.txt`.
 - Crawling is paced per site, and refusals (429s, Cloudflare challenges) back it off for a day.
 - Creating accounts on job sites (Workday) is opt-in. Some sites' terms forbid automated
@@ -87,6 +114,33 @@ not a bot farm:
   facts, and nothing it writes should claim experience you don't have.
 
 ## How it works
+
+**Where companies come from.** Three ways in, all feeding the same pipeline (find the job
+board, verify it, crawl it):
+
+- **Companies you add** (`add-company`, `import-companies`, or the Companies page). Setup
+  tries the cheapest evidence first: the careers URL itself when it is already a job-board
+  address (boards.greenhouse.io/acme, acme.wd5.myworkdayjobs.com/...); then a Greenhouse,
+  Lever or Ashby board found by name; then the careers page over plain HTTP (where it
+  redirects, what it links to); then schema.org JobPosting data on the company's own site;
+  and, on request, a real browser watching the page's network traffic. Whatever is found
+  must pass the same check as everywhere else: a real fetch returns postings, and the
+  board is identity-checked against the company. Each step fails soft, so a network hiccup
+  in one moves on to the next. A company whose board can't be found is kept, with a note
+  saying what was tried; adding its careers URL usually fixes it.
+- **H-1B filing data** (optional, `import-lca`), below.
+- **The curated seed** (`data/employers.yaml`, `seed`): known job boards for large
+  employers whose sites need special handling (Amazon, Apple, Google), and clearance flags.
+
+**Eligibility comes from your own answers.** Every description is checked for hard
+restrictions: "we do not sponsor visas", "must be a US citizen", "active clearance
+required". A posting can state several; all are stored. Whether they hide it depends on
+who's looking (`eligibility.py`): someone who needs sponsorship can't take a
+no-sponsorship job; someone who isn't a US citizen (by their stated authorization basis)
+can't take a citizens-only or clearance role; a US citizen sees everything. The agent
+refuses to apply only when a restriction excludes *you*.
+
+### H-1B sponsors and cap-exempt employers
 
 **There is no authoritative list of cap-exempt employers.** USCIS decides exemption
 per-petition, not from a published registry. So the employer table is a *classifier* with an
@@ -106,7 +160,7 @@ Two sources are layered:
   6113 or a university name; a research organization needs 5417, a research-institute name
   and no "Inc."/"LLC"; a hospital needs an academic name; K-12 districts are cap-subject.
   Everything else is `cap_subject`. The heaviest 3,000 sponsors are imported, plus every
-  cap-exempt one however small. DOL has no website field, so `capex domains` guesses each
+  cap-exempt one however small. DOL has no website field, so `jobsmith domains` guesses each
   employer's domain and accepts it only if that site's own homepage names the employer.
   Measured against 300 known domains, about 97% of the domains it set were right, and it found one
   for about a third (missing beats wrong: allen.com is not the Allen Institute).
@@ -138,7 +192,7 @@ Cornerstone gates its search API behind a per-session Bearer token the SPA mints
 so we drive a headless browser once to capture the token and request template, then replay it
 page by page over plain HTTP.
 
-**`capex detect` fingerprints the ATS by watching a real browser** (Chromium via Playwright).
+**`jobsmith detect` fingerprints the ATS by watching a real browser** (Chromium via Playwright).
 Careers pages are JS-rendered shells with no fingerprint in their HTML, so we load the page,
 follow it into the job search, and read the platform off the network traffic and links — a
 Workday SPA can't render without calling `/wday/cxs/{tenant}/{site}/jobs`, which hands us the
@@ -147,7 +201,7 @@ Avature and Harvard runs SmartRecruiters, not the Workday the seed file assumed.
 
 **Companies mostly post on Greenhouse, Lever or Ashby**, and each keys its public API on a
 short board token that is almost always the domain root or the company name. So
-`capex boards` finds most of them with a few HTTP probes per employer, without a browser.
+`jobsmith boards` finds most of them with a few HTTP probes per employer, without a browser.
 Every hit is identity-checked against the board's own display name: Greenhouse's board API
 returns it, and Lever and Ashby board pages carry it in `<title>`. The match is on whole
 words, never substrings, so "Meta" can't claim "Metabolon". A partial match ("Ramp Jobs" ~
@@ -158,7 +212,7 @@ belongs to a one-job company called "RAMP", while Ramp's real board is on Ashby.
 platform is probed, every board that passes the identity check is kept, and the winner is
 the exact name match, or failing that the board with the most open jobs.
 
-In practice (Dec 2026, top 2,400 sponsors imported): `capex boards` found live, identity-checked
+In practice (Dec 2026, top 2,400 sponsors imported): `jobsmith boards` found live, identity-checked
 boards for 112 of 2,073 cap-subject employers (OpenAI, Stripe, Databricks, Datadog, Palantir...)
 and Workday discovery found 57 more (Cisco, Visa, CrowdStrike, Medtronic...). The rest mostly
 host jobs on their own sites (Amazon, Google, Microsoft, Apple) or on ATSes without a connector
@@ -185,13 +239,13 @@ requests to 571 and 30.
 
 **Three-bucket title screen.** Before a description request, each title is a clear no
 (dropped), a clear yes (described now) or unclear. Unclear titles are stored listing-only
-and described later, by a background pass (`capex describe`, and 50 per autopilot cycle) or
+and described later, by a background pass (`jobsmith describe`, and 50 per autopilot cycle) or
 on demand when the user applies. An overlap on generic job words alone counts as weak
 evidence: "Process Engineer" is not half a "Software Engineer". **Autopilot never autofills
 a posting whose description hasn't been read**, because the sponsorship disqualifier runs
 on the description.
 
-**Parallel, budgeted crawling.** `capex crawl --workers 6` crawls six employers at once.
+**Parallel, budgeted crawling.** `jobsmith crawl --workers 6` crawls six employers at once.
 Each worker holds one employer, so there is one request in flight per tenant. Workers claim
 employers with `SELECT … FOR UPDATE SKIP LOCKED`, so a CLI crawl and autopilot never take
 the same board. All Workday requests share one token bucket (`ratelimit.WORKDAY`). It starts
@@ -201,7 +255,7 @@ worker. A 429 with `cf-mitigated: challenge` is a Cloudflare bot check: the craw
 tries to get past one, and holds that tenant off for 24 hours. An earlier version released
 and re-claimed failing tenants in a loop, hitting bot-checked hosts 85 times in seconds.
 Each employer is now tried once per run. Workday gets an honest user agent
-(`capexempt/0.1`), not a browser string.
+(`jobsmith/0.1`), not a browser string.
 
 **Closed postings drop out, carefully.** A posting counts as open while it appeared in at
 least one of its employer's last two complete crawls (`job_is_open`: `last_seen >=
@@ -216,7 +270,7 @@ show or apply to them.
 once a day. Between full crawls it checks each Workday tenant's newest 2 pages (2–3
 requests), which catches new postings without counting as a complete crawl.
 
-For Workday specifically, `capex discover` also exploits a quirk of the API's failure modes:
+For Workday specifically, `jobsmith discover` also exploits a quirk of the API's failure modes:
 `422` means the tenant isn't on this shard, `404` means the tenant exists but the site slug is
 wrong. So we locate an employer's shard with one cheap probe, then brute-force site slugs
 against a tenant already known to be live, instead of searching the whole host × site grid.
@@ -229,7 +283,7 @@ stranger's postings. Endpoints must prove they belong to the employer before we 
 
 ## Coverage: finding where each employer's jobs live
 
-`capex coverage` ranks job platforms by the H-1B filings (LCA count) of the employers on
+`jobsmith coverage` ranks job platforms by the H-1B filings (LCA count) of the employers on
 them, and shows how much of each is crawlable. It decides what to build next. The first
 run (Dec 2026) put **19%** of all filings on crawlable boards. Most of the rest sat with
 employers whose platform hadn't been checked yet, then on detected Workday tenants that
@@ -237,7 +291,7 @@ hadn't been verified, then on platforms with no connector: SuccessFactors (155k 
 Oracle (96k, connector exists but most configs were unresolved), Phenom (54k), Avature
 (42k), iCIMS and Taleo.
 
-**Fingerprinting, fast pass first.** `capex detect` used to load every careers page in
+**Fingerprinting, fast pass first.** `jobsmith detect` used to load every careers page in
 Chromium: about 10 navigations with 2.5 s waits per employer, 3.5 employers a minute,
 7 hours for the top 1,500. Most careers pages link straight to their ATS, though, so a
 plain-HTTP pass now runs first (16 at a time): fetch the usual careers URLs and
@@ -245,7 +299,7 @@ fingerprint where they redirect and every URL in the raw HTML. It settled about 
 the first 1,500 employers in 12 minutes. Only the JavaScript shells that reveal nothing
 until their scripts run go to the browser. Results are saved as they come, so a
 stopped run resumes. A detected Workday link now keeps its shard (`wd5`), so verifying it
-costs one probe instead of seven; `capex discover --detected` verifies just those, three
+costs one probe instead of seven; `jobsmith discover --detected` verifies just those, three
 at a time, because nearly every probe of a real tenant lands and twelve at once draws 429s.
 
 **Schema.org JobPosting (`jsonld`).** Employers on their own careers site, or on a
@@ -253,7 +307,7 @@ platform with no connector here, usually still publish each posting as JSON-LD, 
 that is how a job gets into Google's job search. One connector reads them: the sitemaps
 `robots.txt` lists (job-looking URLs first; event pages like "...-career-fair" excluded),
 then each posting page's JobPosting, including `responsibilities`/`qualifications`, where
-Meta keeps most of the text. `capex jsonld` tries it on the heaviest uncrawlable sponsors
+Meta keeps most of the text. `jobsmith jsonld` tries it on the heaviest uncrawlable sponsors
 and keeps a site only if a real fetch returns postings whose `hiringOrganization` matches
 the employer (or the site is on the employer's own domain). It found Meta, Adobe (a
 Phenom site) and MD Anderson. Two traps it now avoids:
@@ -273,7 +327,7 @@ that.
 **robots.txt, read correctly.** Python's `urllib.robotparser` takes the first matching rule
 (the standard takes the longest), treats `*` and `$` literally, and drops a bare `?` when
 it normalizes a rule. Google's `Disallow: /?` (the homepage with a query) became
-`Disallow: /`, which blocked the whole site. `capexempt/robots.py` implements RFC 9309
+`Disallow: /`, which blocked the whole site. `jobsmith/robots.py` implements RFC 9309
 instead: our own group, else `*`; longest match wins; Allow wins a tie; an absent
 robots.txt means no restrictions.
 
@@ -305,11 +359,12 @@ robots.txt means no restrictions.
 
 ## Status
 
-Working: employer registry (cap-exempt and general H-1B sponsors), connectors for Workday,
+Working: adding any company (by name, careers URL or list) with automatic job-board
+discovery, an optional H-1B sponsor registry (cap-exempt and cap-subject), connectors for Workday,
 Greenhouse, Lever, Ashby, SmartRecruiters, Oracle, iCIMS, Cornerstone, Taleo, Amazon, Apple,
 Google and schema.org JobPosting sites, board-token
 discovery for Greenhouse/Lever/Ashby, endpoint discovery, offline city geocoding for the map,
-relevance scoring, sponsorship disqualifier, job feed, resume tailoring against a fact
+relevance scoring, eligibility filtering from the user's work-authorization answers, job feed, resume tailoring against a fact
 bank, apply queue, and the autofill agent (below) for forms that don't need an account
 (Greenhouse, Lever, Ashby and similar single-page forms).
 
@@ -320,7 +375,7 @@ run only once the user has set up an inbox and password), networking drafts, and
 filters.
 
 Coverage additions: Taleo, Amazon, Apple and Google connectors; a schema.org JobPosting connector for
-self-hosted careers sites (Meta, Adobe, MD Anderson so far); `capex coverage` for the ranking.
+self-hosted careers sites (Meta, Adobe, MD Anderson so far); `jobsmith coverage` for the ranking.
 
 Not covered: Microsoft (its API refuses this client), PeopleAdmin (`robots.txt` disallows
 everything), and SuccessFactors, Phenom and Avature boards that publish no JobPosting data. Many Workday tenants answer this IP with a Cloudflare challenge; the crawler holds
@@ -342,7 +397,7 @@ original stays as a backup.
 target titles, plus 0.35 × coverage of its skills. Titles are normalized first:
 "developer" = "engineer", "ML" = "machine learning", and level words are dropped, since
 seniority is a filter here, not a match. Every job stores a score per profile, so switching
-profile in the feed re-ranks instantly (`capex rescore` recomputes after edits; about 20s
+profile in the feed re-ranks instantly (`jobsmith rescore` recomputes after edits; about 20s
 for 10k jobs). While a profile's targets are only *inferred* from past titles, it also keeps
 the old hand-written rules' score when that is higher. Without this, a resume whose titles
 say "Software Developer" buried the ML and HPC roles the user was actually after. Setting
@@ -478,8 +533,9 @@ title-word overlap) and, a little, others from an employer passed on repeatedly.
 The Jobs page is a card feed ranked by match, with a side rail showing what's applied, in
 progress and up next. Some ranking choices are deliberate:
 
-- **US only (on by default).** An H-1B covers US work only, so postings located abroad
-  are hidden. That covers country names in any case ("Bangalore, INDIA") and Workday's
+- **Company filter.** All companies, or (with H-1B data imported) Sponsors H-1B or
+  Cap-exempt. It starts on sponsors for someone whose answers say they need sponsorship.
+- **US only (on by default).** Postings located abroad are hidden. That covers country names in any case ("Bangalore, INDIA") and Workday's
   ISO-3 prefixes ("IND-Trivandrum"). US markers win: state names and codes ("Austin TX",
   "New Mexico", "Atlanta, Georgia") keep a posting. Bare cities are kept too, because hiding
   a real US job is worse than showing one extra.
@@ -496,7 +552,7 @@ progress and up next. Some ranking choices are deliberate:
 
 ## The autofill agent
 
-`capex autofill <job_id>` (or **Autofill** in the Apply queue) opens the job's real
+`jobsmith autofill <job_id>` (or **Autofill** in the Apply queue) opens the job's real
 application form in headless Chromium, fills it, and stops for review. The review page
 shows every answer next to a screenshot of the filled form, so you can see exactly what
 the employer will receive. Settings → *Applying* chooses between **review before submit**

@@ -1,6 +1,6 @@
 # Security
 
-## What capexempt holds
+## What jobsmith holds
 
 It runs on your own computer and stores, in its local database and in `data/`:
 your resume and profile, your applications, mail from your application inbox, your AI

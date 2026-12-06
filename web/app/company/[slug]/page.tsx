@@ -58,15 +58,15 @@ export default function CompanyPage() {
       </div>
 
       <div className="grid cards-4">
-        <Mini label="LCA filings" value={fmt(e.lca)} sub="H-1B petitions on record" />
-        <Mini label="Median wage" value={e.median_wage ? `$${e.median_wage.toLocaleString()}` : "—"} sub="from LCA data" />
-        <Mini label="Exemption confidence" value={`${Math.round(e.confidence * 100)}%`} sub={CATEGORY_LABEL[e.category] || e.category} />
+        <Mini label="H-1B filings" value={fmt(e.lca)} sub={e.lca ? "certified LCAs on record" : "no H-1B data"} />
+        <Mini label="Median wage" value={e.median_wage ? `$${e.median_wage.toLocaleString()}` : "—"} sub={e.median_wage ? "from H-1B filings" : "no H-1B data"} />
+        <Mini label="H-1B status" value={CATEGORY_LABEL[e.category] || e.category} sub={e.lca ? `${Math.round(e.confidence * 100)}% confidence` : "not a known sponsor"} />
         <Mini label="Job board" value={e.verified ? (e.ats || "live") : "—"} sub={e.verified ? "crawlable" : "not resolved"} />
       </div>
 
       <div className="card" style={{ marginTop: 14 }}>
-        <h3>Why this employer is likely cap-exempt</h3>
-        <p className="cap">Our inference, with the evidence behind it — not a USCIS ruling.</p>
+        <h3>{["higher_ed", "affiliated_nonprofit", "nonprofit_research", "gov_research"].includes(e.category) ? "Why this employer is likely cap-exempt" : "Where this company's data comes from"}</h3>
+        <p className="cap">H-1B classifications are an inference with the evidence behind them, not a USCIS ruling.</p>
         <ul className="ev">{e.evidence.map((x, i) => <li key={i}>{x}</li>)}</ul>
         {e.clearance && (
           <p style={{ color: "var(--serious)", fontSize: 13, marginTop: 8 }}>

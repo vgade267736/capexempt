@@ -42,21 +42,21 @@ export default function Dashboard() {
       <div className="head">
         <div>
           <h1>Overview</h1>
-          <p>Cap-exempt H-1B employers, their live job boards, and what’s worth applying to.</p>
+          <p>The companies you track, their open roles, and what’s worth applying to.</p>
         </div>
       </div>
 
       <div className="grid cards-4">
-        <Tile label="Employers tracked" value={fmt(k.employers)} sub={`${fmt(k.crawlable)} with a live job board`} sw="var(--s1)" />
-        <Tile label="Jobs crawled" value={fmt(k.jobs)} sub={`${fmt(k.disqualified)} filtered — no sponsorship`} sw="var(--s2)" />
-        <Tile label="Relevant & open" value={fmt(k.surfaced)} sub="ML · data · HPC · software" sw="var(--s5)" hero />
+        <Tile label="Companies tracked" value={fmt(k.employers)} sub={`${fmt(k.crawlable)} with a live job board`} sw="var(--s1)" />
+        <Tile label="Jobs crawled" value={fmt(k.jobs)} sub={`${fmt(k.disqualified)} ruled out by your work authorization`} sw="var(--s2)" />
+        <Tile label="Relevant & open" value={fmt(k.surfaced)} sub="match your profile" sw="var(--s5)" hero />
         <Tile label="In apply queue" value={fmt(k.applications)} sub="tailored & tracked" sw="var(--s3)" />
       </div>
 
       <div className="grid cards-2" style={{ marginTop: 14 }}>
         <div className="card">
-          <h3>Open jobs by employer type</h3>
-          <p className="cap">Which prong of the cap-exemption rule each employer falls under. Cap-subject employers go through the H-1B lottery.</p>
+          <h3>Open jobs by H-1B status</h3>
+          <p className="cap">For visa seekers, from the optional H-1B data import: cap-exempt employers (four kinds) skip the lottery, cap-subject sponsors go through it. Companies you add yourself show as having no H-1B classification.</p>
           <BarChart data={catBars} />
         </div>
         <div className="card">

@@ -74,7 +74,7 @@ def can_send() -> bool:
 def redirect_uri() -> str:
     import os
 
-    base = (cfg().get("public_url") or os.environ.get("CAPEX_PUBLIC_URL") or DEFAULT_PUBLIC_URL).rstrip("/")
+    base = (cfg().get("public_url") or os.environ.get("JOBSMITH_PUBLIC_URL") or DEFAULT_PUBLIC_URL).rstrip("/")
     return f"{base}/api/google/callback"
 
 

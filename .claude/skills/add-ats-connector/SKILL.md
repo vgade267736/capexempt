@@ -1,11 +1,11 @@
 ---
 name: add-ats-connector
-description: Add a new ATS connector to capexempt (iCIMS, Oracle, Cornerstone, Taleo, SuccessFactors, etc.). Use when an employer's job board runs on a platform we don't yet crawl, or to make a detected-but-uncrawlable platform live.
+description: Add a new ATS connector to jobsmith (iCIMS, Oracle, Cornerstone, Taleo, SuccessFactors, etc.). Use when an employer's job board runs on a platform we don't yet crawl, or to make a detected-but-uncrawlable platform live.
 ---
 
 # Adding an ATS connector
 
-capexempt crawls employers per ATS platform. A connector turns one platform's job
+jobsmith crawls employers per ATS platform. A connector turns one platform's job
 board into `RawJob`s. Follow this order — the recurring failure is writing a
 parser against a **guessed** API shape instead of the real one.
 
@@ -27,7 +27,7 @@ description, the total-count field, the pagination param) before writing parsing
 code.
 
 ## 2. Write the connector
-Create `src/capexempt/connectors/<platform>.py`, subclass `Connector`:
+Create `src/jobsmith/connectors/<platform>.py`, subclass `Connector`:
 
 - `fetch(config, limit, prescreen, descriptions)` → `list[RawJob]`. Bound
   pagination, stop at the reported total, wrap network/JSON in try/except so one
@@ -49,8 +49,8 @@ Create `src/capexempt/connectors/<platform>.py`, subclass `Connector`:
 ## 4. Verify and crawl
 ```
 docker compose run --rm app python -c "..."          # isolated resolve+fetch on 2-3 tenants
-docker compose run --rm app capex verify             # persist endpoints, mark live
-docker compose run --rm app capex crawl --only <slug> # fetch + score
+docker compose run --rm app jobsmith verify             # persist endpoints, mark live
+docker compose run --rm app jobsmith crawl --only <slug> # fetch + score
 ```
 Confirm titles/locations/descriptions are real and coverage went up.
 

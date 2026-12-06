@@ -123,7 +123,7 @@ def bank_forget(question: str) -> None:
 
 # --- Extract -------------------------------------------------------------------
 
-# Runs in the page. Tags every control with `data-capex-key` so the Python side
+# Runs in the page. Tags every control with `data-jobsmith-key` so the Python side
 # can address it with one selector regardless of how the ATS names things, and
 # groups radios/checkboxes by name into one question.
 _EXTRACT_JS = r"""
@@ -207,11 +207,11 @@ _EXTRACT_JS = r"""
 
     if (choice) {
       const name = el.name;
-      const key = name || el.id || `capex-${idx}`;
+      const key = name || el.id || `jobsmith-${idx}`;
       if (seen.has(key)) continue;
       seen.add(key);
       const group = name ? els.filter(e => e.name === name && e.type === type) : [el];
-      group.forEach(g => g.setAttribute('data-capex-key', key));
+      group.forEach(g => g.setAttribute('data-jobsmith-key', key));
       const opts = group.map(g => ownLabel(g) || clean(g.value));
       const single = type === 'checkbox' && group.length === 1;
       const label = single ? (nearbyLabel(el) && opts[0].length < 4 ? nearbyLabel(el) : opts[0]) : groupLabel(group);
@@ -220,10 +220,10 @@ _EXTRACT_JS = r"""
       continue;
     }
 
-    const key = el.id || el.name || `capex-${idx}`;
+    const key = el.id || el.name || `jobsmith-${idx}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    el.setAttribute('data-capex-key', key);
+    el.setAttribute('data-jobsmith-key', key);
     const label = ownLabel(el) || nearbyLabel(el) || clean(el.getAttribute('placeholder') || el.name || el.id);
     let kind = tag === 'select' ? 'select' : tag === 'textarea' ? 'textarea' : type === 'file' ? 'file' : 'text';
     if (el.getAttribute('role') === 'combobox' || el.getAttribute('aria-autocomplete') === 'list') kind = 'combobox';
@@ -237,10 +237,10 @@ _EXTRACT_JS = r"""
   for (const el of document.querySelectorAll('button[aria-haspopup="listbox"]')) {
     if (!vis(el) || honeypot(el) || chrome(el)) continue;
     idx++;
-    const key = el.id || el.getAttribute('data-automation-id') || el.name || `capex-${idx}`;
+    const key = el.id || el.getAttribute('data-automation-id') || el.name || `jobsmith-${idx}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    el.setAttribute('data-capex-key', key);
+    el.setAttribute('data-jobsmith-key', key);
     let label = ownLabel(el) || nearbyLabel(el) || clean(el.getAttribute('aria-label'));
     label = label.replace(/\s*select one\s*(required)?\s*$/i, '').replace(new RegExp('\\s*' + clean(el.innerText).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*$'), '');
     out.push({ key, label: stripStar(label), kind: 'listbox',
@@ -332,7 +332,7 @@ def _options_of(frame, box):
 
 def _probe_combobox_options(frame, f: Field) -> None:
     """Custom dropdowns render their options only once opened."""
-    loc = frame.locator(f'[data-capex-key="{f.key}"]').first
+    loc = frame.locator(f'[data-jobsmith-key="{f.key}"]').first
     try:
         loc.click(timeout=3000)
         f.options = [t.strip() for t in _options_of(frame, loc).all_inner_texts() if t.strip()][:300]
@@ -659,7 +659,7 @@ def _tick(box) -> None:
 
 
 def _fill_one(frame, f: Field) -> None:
-    loc = frame.locator(f'[data-capex-key="{f.key}"]')
+    loc = frame.locator(f'[data-jobsmith-key="{f.key}"]')
     v = f.value
     if f.kind in ("text", "textarea"):
         loc.first.fill(v)
@@ -1110,7 +1110,9 @@ def prepare(job_id: int, submit: bool | None = None, profile_id: str | None = No
             ok = fill_description(j, s)
             s.commit()
             disq = j.disqualified
-        if disq:
+        from .eligibility import excludes
+
+        if excludes(disq):
             msg = f"Not applying: the posting says {disq}."
             _log(job_id, status="needs_user", blockers=[msg], form=[], msg=msg)
             return {"status": "needs_user", "detail": msg, "fields": [], "blockers": [msg], "missing": [],

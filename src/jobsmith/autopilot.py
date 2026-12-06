@@ -9,7 +9,7 @@ Each cycle:
 
 It runs as one daemon thread inside the API process (`start()`), waking each
 minute to check whether a cycle is due and still enabled, so the Settings
-toggle takes effect without restarting anything. `capex autopilot --once`
+toggle takes effect without restarting anything. `jobsmith autopilot --once`
 runs a single cycle by hand.
 """
 
@@ -25,6 +25,7 @@ from pathlib import Path
 from sqlalchemy import func
 
 from . import profile as profile_mod
+from . import eligibility
 from . import settings as settings_mod
 from .db import Application, Employer, Job, job_is_open, session, utcnow
 
@@ -100,7 +101,7 @@ def candidates(cfg: dict, limit: int) -> list[int]:
             s.query(Job, rel.label("m")).join(Employer)
             # Never autofill a posting whose description hasn't been read: the
             # sponsorship disqualifier runs on the description.
-            .filter(Job.disqualified.is_(None), Job.hidden.isnot(True), Job.description.isnot(None),
+            .filter(eligibility.eligible(), Job.hidden.isnot(True), Job.description.isnot(None),
                     rel >= float(cfg.get("min_match", 0.7)),
                     Job.first_seen >= since, Employer.citizenship_risk.is_(False), job_is_open())
         )

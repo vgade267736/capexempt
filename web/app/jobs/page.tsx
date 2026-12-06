@@ -28,10 +28,12 @@ const LEVEL_LABEL: Record<string, string> = {
 };
 const PAGE = 150;
 
+// H-1B status is one filter among many: "All companies" for anyone, and the
+// sponsor filters for people who need a visa.
 const EMPLOYER_TYPES: [string, string][] = [
-  ["", "All sponsors"],
+  ["", "All companies"],
+  ["sponsors", "Sponsors H-1B"],
   ["cap_exempt", "Cap-exempt (no lottery)"],
-  ["cap_subject", "Cap-subject (lottery)"],
 ];
 
 function ago(iso: string | null, raw: string | null): string {
@@ -67,6 +69,8 @@ export default function Jobs() {
   const [onboarded, setOnboarded] = useState<boolean | null>(null);
   const [prefsReady, setPrefsReady] = useState(false);
   const [autopilot, setAutopilot] = useState("");
+  const [needsSponsor, setNeedsSponsor] = useState(false);
+  const [defaults, setDefaults] = useState({ category: "", risky: false });
   useEffect(() => {
     getJSON<{ enabled: boolean; applied_today: number; daily_cap: number }>("/api/autopilot")
       .then((a) => setAutopilot(a.enabled ? `${a.applied_today}/${a.daily_cap} today` : "")).catch(() => {});
@@ -75,13 +79,18 @@ export default function Jobs() {
   // Start the filters from what onboarding saved (remote-only, levels).
   useEffect(() => {
     Promise.all([
-      getJSON<{ preferences: Record<string, any>; onboarded: boolean }>("/api/candidate"),
+      getJSON<{ preferences: Record<string, any>; onboarded: boolean; eligibility: { needs_sponsorship: boolean; blocks: string[] } }>("/api/candidate"),
       getJSON<{ id: string; name: string; default: boolean }[]>("/api/profiles"),
     ]).then(([c, ps]) => {
       setOnboarded(c.onboarded);
       const pr = c.preferences || {};
       if (pr.remote && pr.in_person === false && pr.hybrid === false) setRemote(true);
       if (Array.isArray(pr.levels) && pr.levels.length) setLevels(pr.levels);
+      // Someone who needs a visa starts on sponsors only; citizens see
+      // clearance-gated labs too.
+      const el = c.eligibility || { needs_sponsorship: false, blocks: [] };
+      const d = { category: el.needs_sponsorship ? "sponsors" : "", risky: !el.blocks.includes("US citizens only") };
+      setNeedsSponsor(el.needs_sponsorship); setDefaults(d); setCategory(d.category); setRisky(d.risky);
       setProfiles(ps);
       setProfile((ps.find((p) => p.default) || ps[0])?.id || "");
     }).catch(() => {}).finally(() => setPrefsReady(true));
@@ -156,7 +165,7 @@ export default function Jobs() {
     } catch (e) { setErr((e as Error).message); }
   }
 
-  const hasFilters = q || category || remote || risky || !usOnly || levels.length || minScore !== 0.5;
+  const hasFilters = q || category !== defaults.category || remote || risky !== defaults.risky || !usOnly || levels.length || minScore !== 0.5;
 
   return (
     <div className="jobs-layout">
@@ -164,7 +173,7 @@ export default function Jobs() {
         <div className="head" style={{ marginBottom: 16 }}>
           <div>
             <h1 id="jobs-h">Jobs</h1>
-            <p>Roles at employers that sponsor H-1B visas, ranked by how well they match your profile. Postings that rule out sponsorship are already hidden.</p>
+            <p>Open roles at the companies you track, ranked by how well they match your profile.{needsSponsor ? " Postings that rule you out (no sponsorship, citizens only) are hidden, based on your work-authorization answers." : ""}</p>
           </div>
         </div>
 
@@ -206,12 +215,12 @@ export default function Jobs() {
             </div>
           </details>
           <button type="button" className={`chip${usOnly ? " on" : ""}`} aria-pressed={usOnly} onClick={() => setUsOnly(!usOnly)}
-            title="H-1B covers US jobs only; hides postings located in other countries">US only</button>
+            title="Hide postings located outside the US">US only</button>
           <button type="button" className={`chip${remote ? " on" : ""}`} aria-pressed={remote} onClick={() => setRemote(!remote)}>Remote</button>
           <button type="button" className={`chip${risky ? " on" : ""}`} aria-pressed={risky} onClick={() => setRisky(!risky)}
             title="Include labs whose roles need a security clearance (usually US citizens only)">Clearance-gated</button>
           {hasFilters && (
-            <button type="button" className="chip-clear" onClick={() => { setQ(""); setCategory(""); setRemote(false); setRisky(false); setUsOnly(true); setLevels([]); setMinScore(0.5); }}>
+            <button type="button" className="chip-clear" onClick={() => { setQ(""); setCategory(defaults.category); setRemote(false); setRisky(defaults.risky); setUsOnly(true); setLevels([]); setMinScore(0.5); }}>
               Clear all
             </button>
           )}
@@ -273,16 +282,19 @@ export default function Jobs() {
 }
 
 function EmptyState({ category }: { category: string }) {
-  if (category === "cap_subject") {
+  if (category === "sponsors" || category === "cap_exempt") {
     return (
       <div className="empty">
-        No cap-subject jobs yet. These employers come from the H-1B sponsor list, and each needs a job board
-        found before it can be crawled. Run <code>capex discover --category cap_subject</code> (Workday) and{" "}
-        <code>capex boards --category cap_subject</code> (Greenhouse, Lever, Ashby), then <code>capex crawl</code>.
+        No {category === "cap_exempt" ? "cap-exempt" : "H-1B sponsor"} jobs match. H-1B data comes from the Department
+        of Labor import (<code>jobsmith import-lca</code>); try <b>All companies</b>, or lower the minimum match.
       </div>
     );
   }
-  return <div className="empty">No jobs match. Lower the minimum match, or run <code>capex crawl</code>.</div>;
+  return (
+    <div className="empty">
+      No jobs match. Lower the minimum match, or <Link className="link" href="/employers">add companies</Link> you want to work at.
+    </div>
+  );
 }
 
 function MatchRing({ score }: { score: number }) {
@@ -358,7 +370,7 @@ function JobCard({ j, tailor, onApply, onPass, onTailor, profile }: {
       <div className="job-tags">
         {j.cap_exempt
           ? <span className="tag ok">Cap-exempt</span>
-          : j.category === "cap_subject" ? <span className="tag cat">Lottery</span> : null}
+          : j.lca ? <span className="tag cat">Sponsors H-1B</span> : null}
         {j.clearance && <span className="tag warn">Clearance</span>}
         {j.tags.map((t) => <span className="tag" key={t}>{t}</span>)}
       </div>
@@ -381,7 +393,7 @@ function JobCard({ j, tailor, onApply, onPass, onTailor, profile }: {
           <Monogram name={j.employer} category={j.category} />
           <span>
             <span className="job-emp-name">{j.employer}</span>
-            <span className="sub2">{j.lca ? `${j.lca.toLocaleString()} H-1B filings` : "H-1B sponsor"}{j.ats ? ` · ${j.ats}` : ""}</span>
+            <span className="sub2">{[j.lca ? `${j.lca.toLocaleString()} H-1B filings` : "", j.ats || ""].filter(Boolean).join(" · ")}</span>
           </span>
         </Link>
         <div className="job-actions">
@@ -410,7 +422,7 @@ function JobList({ jobs, onApply, onPass }: { jobs: Job[]; onApply: (id: number)
               </td>
               <td>
                 <Link href={`/company/${j.employer_slug}`} className="link">{j.employer}</Link>
-                <div className="sub2">{j.cap_exempt ? "Cap-exempt" : j.category === "cap_subject" ? "Lottery" : ""}</div>
+                <div className="sub2">{j.cap_exempt ? "Cap-exempt" : j.lca ? "Sponsors H-1B" : ""}</div>
               </td>
               <td className="sub2">{j.location || "—"}{j.remote ? " · remote" : ""}</td>
               <td className="sub2">{ago(j.posted_at, j.posted_on)}</td>

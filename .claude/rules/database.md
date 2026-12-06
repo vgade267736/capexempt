@@ -1,6 +1,6 @@
 # Database rules (SQLAlchemy 2.0 / Postgres + pgvector)
 
-Applies to `src/capexempt/db.py` and anything touching the schema or queries.
+Applies to `src/jobsmith/db.py` and anything touching the schema or queries.
 
 ## No migration tool
 This project has **no Alembic**. Schema changes are made in two places together:
@@ -25,5 +25,5 @@ add the matching `_ADDED_COLUMNS` entry. Use `/migrate`.
   one failure doesn't poison a batch (see `ingest_all`).
 - Case-insensitive matching for user-supplied text (city/name) via `ilike` — the
   source data has inconsistent casing (`NEW YORK` vs `New York`).
-- Backfill new derived columns with a dedicated `capex` command (pattern:
-  `capex geocode`), not ad-hoc one-offs.
+- Backfill new derived columns with a dedicated `jobsmith` command (pattern:
+  `jobsmith geocode`), not ad-hoc one-offs.

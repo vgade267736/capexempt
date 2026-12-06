@@ -2,13 +2,13 @@
 {% set nav = 'feed' %}
 {% block body %}
 <h1>Job feed</h1>
-<div class="sub">Ranked roles at likely cap-exempt H-1B employers.</div>
+<div class="sub">Open roles at the companies you track, ranked by match.</div>
 
 <div class="statbar">
   <span><b>{{ stats.employers }}</b> employers</span>
   <span><b>{{ stats.verified }}</b> with live job boards</span>
   <span><b>{{ stats.jobs }}</b> postings crawled</span>
-  <span><b>{{ stats.disqualified }}</b> filtered (no sponsorship)</span>
+  <span><b>{{ stats.disqualified }}</b> ruled out by your work authorization</span>
 </div>
 
 <div class="panel">
@@ -54,6 +54,6 @@
   </div>
 </a>
 {% else %}
-<div class="empty">No jobs match. Try lowering the minimum score, or run <code>capex crawl</code>.</div>
+<div class="empty">No jobs match. Try lowering the minimum score, or run <code>jobsmith crawl</code>.</div>
 {% endfor %}
 {% endblock %}

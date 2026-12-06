@@ -4,7 +4,7 @@ argument-hint: "[app|web|dashboard|all] (default all)"
 allowed-tools: Bash
 ---
 
-Build and run the capexempt stack with Docker Compose. Target: `$ARGUMENTS`
+Build and run the jobsmith stack with Docker Compose. Target: `$ARGUMENTS`
 (default: all services).
 
 1. If the target involves images that changed dependencies (`pyproject.toml`/
@@ -17,4 +17,4 @@ Build and run the capexempt stack with Docker Compose. Target: `$ARGUMENTS`
    `http://localhost:3000`. Report the health of each and tail logs for any
    startup error.
 
-Do not run migrations or crawls here — that's `/migrate` and the `capex` CLI.
+Do not run migrations or crawls here — that's `/migrate` and the `jobsmith` CLI.

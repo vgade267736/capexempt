@@ -25,7 +25,7 @@ from sqlalchemy import or_
 from . import connectors
 from .db import Employer, session
 
-UA = {"User-Agent": "capexempt/0.1"}
+UA = {"User-Agent": "jobsmith/0.1"}
 _LEGAL = re.compile(
     r"\b(the|inc|incorporated|llc|l\.l\.c|llp|lp|ltd|limited|corp|corporation|co|company|plc|pbc|gmbh|"
     r"holdings|services|usa|us|america|americas)\b\.?",
@@ -222,7 +222,7 @@ def discover_jsonld(top: int = 100, only: str | None = None, workers: int = 4) -
 
     conn = JsonLdConnector()
     # A detected platform we have a connector for is better served by
-    # `capex verify`; JSON-LD is for the rest (no platform found, or one we
+    # `jobsmith verify`; JSON-LD is for the rest (no platform found, or one we
     # can't crawl, like Taleo or PageUp).
     others = [a for a in REGISTRY if a != "jsonld"]
     with session() as s:

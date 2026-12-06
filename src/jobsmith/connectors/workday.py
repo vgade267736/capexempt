@@ -30,7 +30,7 @@ HEADERS = {
     # Honest client name. A desktop-Chrome string here was dishonest and
     # likely counterproductive: bot checks compare it with the TLS
     # fingerprint, and Python's doesn't look like Chrome's.
-    "User-Agent": "capexempt/0.1 (personal job-search tool)",
+    "User-Agent": "jobsmith/0.1 (personal job-search tool)",
 }
 
 # Request pacing lives in ratelimit.WORKDAY (shared across crawl threads).
@@ -114,7 +114,7 @@ def probe(tenant: str, site: str, host: str, client: httpx.Client) -> int | None
 #   200 -> both correct
 # So we find the host with one throwaway probe, then brute-force site slugs
 # against a tenant we already know is live, instead of searching host x site.
-SENTINEL_SITE = "__capex_probe__"
+SENTINEL_SITE = "__jobsmith_probe__"
 
 
 def find_host(tenant: str, client: httpx.Client) -> str | None:

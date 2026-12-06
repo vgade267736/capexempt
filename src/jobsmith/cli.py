@@ -6,13 +6,74 @@ import typer
 from rich.console import Console
 from rich.table import Table
 
-from . import atsdetect
+from . import atsdetect, eligibility
 from . import ingest as ingest_mod
 from . import registry
 from .db import Employer, Job, init_db, session
 
-app = typer.Typer(help="Find and apply to jobs at H-1B sponsors, with cap-exempt employers flagged.", no_args_is_help=True)
+app = typer.Typer(help="jobsmith: find jobs at the companies you choose and apply to them automatically.", no_args_is_help=True)
 console = Console()
+
+
+@app.command("add-company")
+def add_company(
+    name: str = typer.Argument(..., help="Company name, e.g. \"Stripe\""),
+    url: str = typer.Option(None, help="Its careers page or job-board URL (helps find the board)"),
+    deep: bool = typer.Option(False, help="Also try a real browser if quicker checks find nothing"),
+):
+    """Add any company and find its job board, then fetch its jobs."""
+    from . import companies
+
+    init_db()
+    try:
+        c = companies.add(name, url)
+    except ValueError as exc:
+        console.print(f"[red]{exc}[/]")
+        raise typer.Exit(1)
+    console.print(f"{'Added' if c['created'] else 'Already have'} {c['slug']}; looking for its job board...")
+    r = companies.setup(c["id"], deep=deep)
+    if r["status"] == "found":
+        console.print(f"[green]Found[/] its {r['ats']} board ({r['how']}): {r['new_jobs'] or 0} new jobs.")
+    else:
+        console.print(f"[yellow]No job board found[/] (tried {', '.join(r['tried'])}). Try again with --url and its careers page.")
+
+
+@app.command("import-companies")
+def import_companies(
+    file: Path = typer.Argument(..., exists=True, dir_okay=False, help=".txt (one company per line, optionally \"Name, URL\") or .csv (name[,url])"),
+    workers: int = typer.Option(4, help="Companies set up at once"),
+    deep: bool = typer.Option(False, help="Also try a real browser for careers pages that need one (slow)"),
+    crawl: bool = typer.Option(True, help="Fetch each company's jobs once its board is found"),
+):
+    """Add a list of companies and find each one's job board."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from . import companies
+
+    init_db()
+    try:
+        rows = companies.read_list(file)
+    except ValueError as exc:
+        console.print(f"[red]{exc}[/]")
+        raise typer.Exit(1)
+    added = [companies.add(n, u) for n, u in rows]
+    console.print(f"{sum(a['created'] for a in added)} new companies, {len(added) - sum(a['created'] for a in added)} already known. Finding job boards...")
+
+    def one(a):
+        try:
+            return companies.setup(a["id"], deep=deep, crawl=crawl)
+        except Exception as exc:
+            return {"slug": a["slug"], "status": "error", "tried": [str(exc)[:80]]}
+
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        results = list(pool.map(one, added))
+    t = Table("company", "result")
+    for r in results:
+        jobs = "jobs not fetched yet" if r.get("new_jobs") is None else f"{r['new_jobs']} new jobs"
+        t.add_row(r["slug"], f"{r['ats']} ({r['how']}), {jobs}" if r["status"] == "found"
+                  else f"not found ({', '.join(r.get('tried') or [])})")
+    console.print(t)
+    console.print(f"[green]{sum(r['status'] == 'found' for r in results)}[/] of {len(results)} companies have a job board.")
 
 
 @app.command("import-lca")
@@ -134,7 +195,7 @@ def discover(
     only: str = typer.Option(None, help="Limit to one employer slug"),
     top: int = typer.Option(100, help="Probe the N employers with the most LCA filings"),
     category: str = typer.Option(None, help="Only this exempt_category, e.g. cap_subject"),
-    detected: bool = typer.Option(False, help="Only Workday tenants found by `capex detect` and not yet verified"),
+    detected: bool = typer.Option(False, help="Only Workday tenants found by `jobsmith detect` and not yet verified"),
 ):
     """Resolve live Workday endpoints, prioritizing the heaviest sponsors."""
     init_db()
@@ -224,7 +285,7 @@ def jobs(
         q = (
             s.query(Job)
             .join(Employer)
-            .filter(Job.disqualified.is_(None), Job.relevance >= min_score)
+            .filter(eligibility.eligible(), Job.relevance >= min_score)
         )
         if not include_risky:
             q = q.filter(Employer.citizenship_risk.is_(False))
@@ -242,12 +303,12 @@ def jobs(
         console.print(table)
 
         total = s.query(Job).count()
-        dq = s.query(Job).filter(Job.disqualified.isnot(None)).count()
-        console.print(f"\n{len(rows)} shown · {total} crawled · {dq} disqualified (no sponsorship)")
+        dq = s.query(Job).filter(~eligibility.eligible()).count()
+        console.print(f"\n{len(rows)} shown · {total} crawled · {dq} ruled out by your work-authorization answers")
 
 
 @app.command()
-def tailor(job_id: int = typer.Argument(..., help="Job id from `capex jobs`")):
+def tailor(job_id: int = typer.Argument(..., help="Job id from `jobsmith jobs`")):
     """Tailor and render an ATS-ready resume PDF for one job (one-click apply)."""
     from . import apply as apply_mod
 
@@ -264,7 +325,7 @@ def tailor(job_id: int = typer.Argument(..., help="Job id from `capex jobs`")):
 
 @app.command()
 def autofill(
-    job_id: int = typer.Argument(..., help="Job id from `capex jobs`"),
+    job_id: int = typer.Argument(..., help="Job id from `jobsmith jobs`"),
     submit: bool = typer.Option(None, "--submit/--review", help="Override the Settings submit mode"),
 ):
     """Open a job's application form in a browser, fill it, and stop for review (or submit)."""

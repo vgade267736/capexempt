@@ -4,7 +4,7 @@ export const CATEGORY_LABEL: Record<string, string> = {
   nonprofit_research: "Nonprofit research",
   gov_research: "Government research",
   cap_subject: "Cap-subject (lottery)",
-  unknown: "Unclassified",
+  unknown: "No H-1B classification",
 };
 
 // Fixed categorical slot per exemption category — color follows the entity, not rank.
@@ -144,9 +144,11 @@ export const APP_STATUS_LABEL: Record<string, string> = {
   resume_review: "Approve resume", assessment: "Assessment", closed: "Closed",
 };
 
-// Category filter options: "any cap-exempt employer" first, then each category.
+// Company filter options: everyone, H-1B sponsors, any cap-exempt employer,
+// then each H-1B category.
 export const CATEGORY_FILTERS: [string, string][] = [
-  ["", "All employers"],
+  ["", "All companies"],
+  ["sponsors", "Sponsors H-1B"],
   ["cap_exempt", "Cap-exempt only (no lottery)"],
   ...Object.entries(CATEGORY_LABEL),
 ];
