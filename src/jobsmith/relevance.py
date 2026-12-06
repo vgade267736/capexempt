@@ -10,22 +10,104 @@ from __future__ import annotations
 
 import re
 
-# A posting matching any of these is never surfaced. Getting this list right is
-# the single highest-leverage filter in the app: these postings are unwinnable,
-# and every one that reaches you costs real time.
-DISQUALIFIERS: list[tuple[str, str]] = [
-    (r"will not sponsor", "explicitly no sponsorship"),
-    (r"unable to sponsor", "explicitly no sponsorship"),
-    (r"not able to sponsor", "explicitly no sponsorship"),
-    (r"do(?:es)? not provide (?:visa )?sponsorship", "explicitly no sponsorship"),
-    (r"no visa sponsorship", "explicitly no sponsorship"),
-    (r"without (?:the need for )?(?:current or future )?sponsorship", "no sponsorship"),
-    (r"sponsorship is not available", "explicitly no sponsorship"),
-    (r"must be a (?:us|u\.s\.) citizen", "US citizens only"),
-    (r"(?:us|u\.s\.) citizenship (?:is )?(?:is )?required", "US citizens only"),
-    (r"active (?:ts/sci|top secret|secret) clearance", "clearance required"),
-    (r"ability to obtain (?:a )?(?:ts/sci|security) clearance", "clearance required"),
+# Work-authorization signals a posting states about itself. Each is a code the
+# job card shows as an indicator; the restrictive ones also feed
+# eligibility.py, which hides a posting only from users it rules out. Patterns
+# were checked against ~21,700 real descriptions (Dec 2026); the comments say
+# which real wordings they exist for.
+_NO_SPONSOR = [
+    r"will not (?:be able to )?sponsor", r"(?:unable|not able) to sponsor", r"can ?not sponsor", r"cannot sponsor",
+    r"do(?:es)? not (?:provide|offer|support) (?:visa |h-?1b |immigration )?sponsorship",
+    r"(?:not|unable to) (?:currently )?(?:offer|provide) (?:visa |h-?1b |immigration )?sponsorship",
+    # "WGU is not able to provide visa sponsorship", "we're unable to provide…"
+    r"(?:not|unable|n't)\b[^.]{0,25}\b(?:offer|provide|support|sponsor)\b[^.]{0,20}sponsorship",
+    r"no (?:visa|h-?1b|immigration|work authorization) sponsorship",
+    # Not "without sponsorship for an export license" (Cloudflare's export
+    # control wording, which says nothing about visas).
+    r"without (?:the need for )?(?:current or future )?(?:employer |visa )?sponsorship(?! for an? export)",
+    r"sponsorship (?:is|will) not (?:be )?(?:available|provided|offered)",
+    r"sponsorship available\s*[:?-]?\s*no\b",  # "Sponsorship Available: No" (a structured field)
+    r"not eligible for (?:visa )?sponsorship",
 ]
+_SPONSORS = [
+    r"sponsorship available\s*[:?-]?\s*yes\b",
+    # "will sponsor the appropriate work visa"; a visa word must follow, so
+    # "we can sponsor your conference trip" doesn't count.
+    r"(?:will|can|able to|happy to) sponsor\b[^.]{0,40}(?:visa|h-?1b|immigration|work authori|work permit|green card)",
+    r"(?:visa|h-?1b|university|employer|immigration) sponsorship (?:is |may be )?(?:available|offered|provided|possible)",
+    r"(?:offer|offers|provide|provides) (?:visa |h-?1b |immigration )sponsorship",
+]
+# "Citizen *or* permanent resident" (and ITAR "U.S. person") admits green-card
+# holders; 597 postings say "must be a U.S. citizen or national, U.S.
+# permanent resident…", which a bare citizenship pattern would misread.
+_US_PERSONS = [
+    r"citizens?(?: or national)?,? (?:or |and/or )?(?:a )?(?:u\.?s\.? )?(?:lawful )?permanent residents?",
+    r"green card holders?", r"u\.?s\.? persons?\b", r"lawful permanent residen",
+]
+_CITIZENS = [
+    r"must be (?:a )?(?:us|u\.s\.|united states) citizens?", r"(?:us|u\.s\.|united states) citizenship (?:is )?required",
+    r"requires? (?:that the candidate selected be )?(?:a )?(?:us|u\.s\.) citizen", r"be a (?:us|u\.s\.) citizen in order",
+]
+_CLEARANCE = [
+    r"active (?:ts/sci|top secret|secret|doe [lq]|q|l) (?:security )?clearance",
+    r"active (?:ts|ts/sci|top secret|secret|doe)\b[^.]{0,20}\bclearance",  # "an active TS or DOE Clearance"
+    r"(?:obtain|maintain|hold|possess)(?: and maintain)? (?:an? )?(?:active )?(?:u\.?s\.? )?(?:government |federal )?(?:security|ts/sci|top secret|secret) clearance",
+    r"(?:security|ts/sci|top secret|secret) clearance (?:is |will be )?required",
+    r"ability to obtain (?:a )?(?:ts/sci|security|government) clearance",
+]
+
+# Code -> the reason stored in `Job.disqualified` (eligibility matches these).
+RESTRICTION_REASON = {
+    "no_sponsorship": "no sponsorship",
+    "citizens_only": "US citizens only",
+    "us_persons": "US citizens or permanent residents only",
+    "clearance": "clearance required",
+}
+
+
+def _any(patterns: list[str], low: str, not_before: str | None = None) -> bool:
+    """Whether any pattern matches, skipping matches whose preceding words
+    match `not_before` (a negation, or "nice to have" for a requirement)."""
+    for p in patterns:
+        for m in re.finditer(p, low):
+            if not_before and re.search(not_before, low[max(0, m.start() - 140):m.start()]):
+                continue
+            return True
+    return False
+
+
+# Negation just before a positive sponsorship statement.
+_NEGATED = r"\b(?:not|no|unable|cannot|can't|won't|n't)\b[^.]{0,30}$"
+# A clearance in a wish list is a bonus, not a requirement ("it would be
+# impressive if you have: active TS/SCI").
+_PREFERRED = r"(?:preferred|nice to have|a plus|bonus|impressive|desired|ideally|advantageous)[^.]{0,140}$"
+
+
+def work_auth_signals(text: str | None) -> list[str]:
+    """Codes for what a posting says about work authorization: "sponsors",
+    "no_sponsorship", "citizens_only", "us_persons", "clearance"."""
+    if not text:
+        return []
+    low = re.sub(r"\s+", " ", text.lower())
+    out = []
+    no_sponsor = _any(_NO_SPONSOR, low)
+    if no_sponsor:
+        out.append("no_sponsorship")
+    elif _any(_SPONSORS, low, _NEGATED):
+        out.append("sponsors")
+    persons = _any(_US_PERSONS, low)
+    if persons:
+        out.append("us_persons")
+    elif _any(_CITIZENS, low):
+        out.append("citizens_only")
+    if _any(_CLEARANCE, low, _PREFERRED):
+        out.append("clearance")
+    return out
+
+
+# Kept for callers that only need the restrictions.
+DISQUALIFIERS = RESTRICTION_REASON
+
 
 # Weighted signal. Title matches count for more than body matches — a job whose
 # *title* is "Data Scientist" is a different thing from one that mentions the
@@ -106,11 +188,8 @@ def disqualify(text: str | None) -> str | None:
     """Every hard restriction the posting states, "; "-joined: a posting can
     rule out both sponsorship and non-citizens, and which one matters depends
     on the user (see eligibility.py)."""
-    if not text:
-        return None
-    low = text.lower()
-    found = [reason for pattern, reason in DISQUALIFIERS if re.search(pattern, low)]
-    return "; ".join(dict.fromkeys(found))[:200] or None
+    reasons = [RESTRICTION_REASON[c] for c in work_auth_signals(text) if c in RESTRICTION_REASON]
+    return "; ".join(reasons)[:200] or None
 
 
 def score(title: str, description: str | None) -> tuple[float, list[str]]:

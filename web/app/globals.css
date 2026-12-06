@@ -451,3 +451,12 @@ pre.jd { white-space: pre-wrap; font: inherit; font-size: 12.5px; color: var(--i
 .setup-steps ol { margin: 8px 0 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; line-height: 1.5; }
 .setup-steps code { font-size: 11.5px; background: var(--surface-2); padding: 1px 5px; border-radius: 4px; word-break: break-all; }
 .redirect-uri { margin: 10px 0; font-size: 12.5px; } .redirect-uri code { font-size: 12px; background: var(--surface-2); padding: 2px 6px; border-radius: 4px; word-break: break-all; }
+
+/* Work-authorization indicators (WorkAuth). "bad" = rules this user out. */
+.work-auth { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 8px; }
+.work-auth.compact { margin: 4px 0 0; gap: 4px; }
+.work-auth.compact .tag { font-size: 10.5px; padding: 1px 7px; }
+.tag.bad { background: color-mix(in srgb, var(--critical) 15%, transparent); color: var(--critical); border-color: transparent; font-weight: 600; }
+.wa-tally { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.wa-tally li.out { color: var(--critical); }
+.wa-tally li.good { color: var(--good-text); }

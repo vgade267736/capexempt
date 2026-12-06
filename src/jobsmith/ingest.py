@@ -5,7 +5,7 @@ from . import profile as profile_mod
 from .db import Employer, Job, session, utcnow
 from .match import Matcher, describe_any, matchers, prescreen_any
 from .postdate import parse_posted
-from .relevance import disqualify
+from .relevance import disqualify, work_auth_signals
 
 
 def apply_scores(job: Job, ms: list[Matcher], default_id: str | None) -> None:
@@ -92,6 +92,7 @@ def ingest_employer(emp: Employer, s, limit: int | None = None, ms: list[Matcher
         job.last_seen = utcnow()
 
         job.disqualified = disqualify(r.description)
+        job.signals = work_auth_signals(r.description)
         apply_scores(job, ms, default_id)
 
     e = s.get(Employer, emp_id)
@@ -299,6 +300,7 @@ def fill_description(job: Job, s, ms: list[Matcher] | None = None, default_id: s
     job.location = r.location or job.location
     job.remote = r.remote or job.remote
     job.disqualified = disqualify(r.description)
+    job.signals = work_auth_signals(r.description)
     apply_scores(job, ms or matchers(), default_id or profile_mod.default_id())
     return True
 
@@ -318,6 +320,7 @@ def rescore_all(batch: int = 500) -> int:
                 # relevance.DISQUALIFIERS reaches postings already stored.
                 if job.description:
                     job.disqualified = disqualify(job.description)
+                    job.signals = work_auth_signals(job.description)
                 n += 1
             s.commit()
     return n
