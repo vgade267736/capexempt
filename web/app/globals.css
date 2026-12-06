@@ -491,3 +491,31 @@ pre.jd { white-space: pre-wrap; font: inherit; font-size: 12.5px; color: var(--i
 .panel-links { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; font-size: 13px; }
 .panel-actions { display: flex; gap: 10px; justify-content: flex-end; }
 .btn.on { background: color-mix(in srgb, var(--s3) 18%, var(--surface)); border-color: color-mix(in srgb, var(--s3) 45%, transparent); }
+
+/* ---------------------------------------------------------------- live apply */
+.live-apply { display: flex; flex-direction: column; min-height: calc(100vh - 64px); }
+.live-head { display: flex; align-items: center; gap: 16px; padding-bottom: 20px; border-bottom: 1px solid var(--line); }
+.live-back { font-size: 26px; text-decoration: none; color: var(--ink); padding: 0 6px; }
+.live-title { flex: 1; min-width: 0; }
+.live-title h1 { font-size: 30px; margin: 0; letter-spacing: -0.02em; }
+.live-title h1 a { color: var(--ink); text-decoration: none; }
+.live-title p { margin: 4px 0 0; color: var(--ink-2); font-size: 14.5px; }
+.live-pill { display: inline-flex; align-items: center; gap: 8px; padding: 7px 14px; border-radius: 20px;
+  background: var(--surface-2); font-size: 14px; color: var(--ink-2); white-space: nowrap; }
+.live-cols { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); }
+@media (max-width: 900px) { .live-cols { grid-template-columns: 1fr; } }
+.live-now { padding: 28px 28px 28px 0; }
+.live-filling { padding: 28px; background: var(--surface-2); max-height: calc(100vh - 230px); overflow-y: auto; }
+.eyebrow { font-size: 11.5px; font-weight: 650; letter-spacing: .08em; text-transform: uppercase; color: var(--good-text); margin: 0 0 10px; }
+.live-now h2 { font-size: 26px; line-height: 1.2; margin: 0 0 12px; letter-spacing: -0.01em; }
+.live-phase { display: flex; align-items: center; gap: 8px; font-size: 15px; margin: 0 0 4px; }
+.live-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 16px; }
+.live-list li { display: flex; gap: 12px; animation: live-in .25s ease-out; }
+@keyframes live-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .live-list li { animation: none; } }
+.live-mark { flex: none; width: 18px; font-weight: 700; color: var(--good-text); }
+.live-list li.review .live-mark { color: var(--serious); }
+.live-list li.bad .live-mark { color: var(--critical); }
+.live-q { margin: 0; font-size: 14px; color: var(--ink-2); line-height: 1.45; }
+.live-a { margin: 3px 0 0; font-size: 15.5px; color: var(--ink); overflow-wrap: anywhere; }
+.live-foot { border-top: 1px solid var(--line); padding: 16px 0 0; display: flex; justify-content: flex-end; }

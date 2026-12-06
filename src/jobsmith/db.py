@@ -187,6 +187,12 @@ class Application(Base):
     # filled form so review shows exactly what the employer would receive.
     form: Mapped[list] = mapped_column(JSONB, default=list)
     blockers: Mapped[list] = mapped_column(JSONB, default=list)
+    # While the agent works: {"phase": ..., "fields": [what it has filled so
+    # far], "started_at": ...}, for the live "what I'm filling" view.
+    progress: Mapped[dict] = mapped_column(JSONB, default=dict)
+    # Set by "Stop applying"; the agent checks it before each field and
+    # before submitting, and stops without submitting.
+    stop_requested: Mapped[bool] = mapped_column(Boolean, default=False)
     screenshot_path: Mapped[str | None] = mapped_column(Text)
     form_url: Mapped[str | None] = mapped_column(Text)
     submitted_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
@@ -253,6 +259,8 @@ Session = sessionmaker()
 # (table, column, SQL type) for every column added after the first release.
 # Add new ones here alongside the model change.
 _ADDED_COLUMNS = [
+    ("applications", "progress", "JSONB DEFAULT '{}'"),
+    ("applications", "stop_requested", "BOOLEAN DEFAULT false"),
     ("jobs", "saved", "BOOLEAN DEFAULT false"),
     ("employers", "hidden", "BOOLEAN DEFAULT false"),
     ("jobs", "signals", "JSONB DEFAULT '[]'"),
