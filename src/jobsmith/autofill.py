@@ -872,10 +872,10 @@ _ACCOUNT_HOSTS = {
 
 
 def accounts_enabled() -> bool:
-    """The user set up a dedicated inbox and a job-site password, which is what
-    the agent needs to create Workday accounts."""
-    s = settings_mod.load()
-    return bool(s.get("ats_password")) and bool((s.get("inbox") or {}).get("address"))
+    """The user has an application email the agent can read (Gmail via Google
+    sign-in, or IMAP) and a job-site password: what creating Workday accounts
+    takes. Not the IMAP address alone, which is empty for Gmail users."""
+    return bool(settings_mod.load().get("ats_password")) and bool(settings_mod.application_email())
 
 
 def is_workday(url: str) -> bool:
@@ -889,6 +889,10 @@ def account_required(url: str) -> str | None:
     host = urlparse(url).netloc.lower()
     for suffix, name in _ACCOUNT_HOSTS.items():
         if host == suffix or host.endswith("." + suffix):
+            if name == "Workday":
+                return ("Workday applications need an account on each employer's Workday site. Add a job-site "
+                        "password in Settings (and connect your email) and the agent creates them; until then, "
+                        "apply on the site.")
             return (
                 f"{name} applications need a candidate account on the employer's {name} site, "
                 "which the agent doesn't create or sign into."
