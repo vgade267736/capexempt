@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import { WorkAuth } from "../components/WorkAuth";
+import { JobPanel } from "../components/JobPanel";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   APP_STATUS_LABEL, APP_STATUS_TAG, CATEGORY_COLOR, RUNNING_STATUSES, getJSON, postJSON,
@@ -74,6 +75,21 @@ export default function Jobs() {
   const [needsSponsor, setNeedsSponsor] = useState(false);
   const [hasBlocks, setHasBlocks] = useState(false);
   const [showOut, setShowOut] = useState(false);
+  const [savedOnly, setSavedOnly] = useState(false);
+  const [openJob, setOpenJob] = useState<number | null>(null);
+  // Deep link: /jobs?job=<id> opens that job's panel.
+  useEffect(() => {
+    const id = Number(new URLSearchParams(window.location.search).get("job"));
+    if (id) setOpenJob(id);
+  }, []);
+  const openPanel = useCallback((id: number) => {
+    setOpenJob(id);
+    window.history.replaceState(null, "", `/jobs?job=${id}`);
+  }, []);
+  const closePanel = useCallback(() => {
+    setOpenJob(null);
+    window.history.replaceState(null, "", "/jobs");
+  }, []);
   const [defaults, setDefaults] = useState({ category: "", risky: false });
   useEffect(() => {
     getJSON<{ enabled: boolean; applied_today: number; daily_cap: number }>("/api/autopilot")
@@ -109,10 +125,10 @@ export default function Jobs() {
     const p = new URLSearchParams({
       q: debouncedQ, min_score: String(minScore), category,
       remote: String(remote), include_risky: String(risky), sort, limit: String(PAGE),
-      us_only: String(usOnly), levels: levels.join(","), include_excluded: String(showOut), ...(profile ? { profile } : {}),
+      us_only: String(usOnly), levels: levels.join(","), include_excluded: String(showOut), saved_only: String(savedOnly), ...(profile ? { profile } : {}),
     });
     return getJSON<Job[]>(`/api/jobs?${p}`).then((d) => { setJobs(d); setLoading(false); });
-  }, [debouncedQ, minScore, category, remote, risky, sort, usOnly, levels, profile, showOut]);
+  }, [debouncedQ, minScore, category, remote, risky, sort, usOnly, levels, profile, showOut, savedOnly]);
 
   const loadApps = useCallback(
     () => getJSON<App[]>("/api/applications").then(setApps).catch(() => {}),
@@ -169,7 +185,7 @@ export default function Jobs() {
     } catch (e) { setErr((e as Error).message); }
   }
 
-  const hasFilters = q || category !== defaults.category || remote || risky !== defaults.risky || !usOnly || levels.length || minScore !== 0.5 || showOut;
+  const hasFilters = q || category !== defaults.category || remote || risky !== defaults.risky || !usOnly || levels.length || minScore !== 0.5 || showOut || savedOnly;
 
   return (
     <div className="jobs-layout">
@@ -223,12 +239,14 @@ export default function Jobs() {
           <button type="button" className={`chip${remote ? " on" : ""}`} aria-pressed={remote} onClick={() => setRemote(!remote)}>Remote</button>
           <button type="button" className={`chip${risky ? " on" : ""}`} aria-pressed={risky} onClick={() => setRisky(!risky)}
             title="Include labs whose roles need a security clearance (usually US citizens only)">Clearance-gated</button>
+          <button type="button" className={`chip${savedOnly ? " on" : ""}`} aria-pressed={savedOnly} onClick={() => setSavedOnly(!savedOnly)}
+            title="Only the jobs you saved (other filters don't apply)">Saved</button>
           {hasBlocks && (
             <button type="button" className={`chip${showOut ? " on" : ""}`} aria-pressed={showOut} onClick={() => setShowOut(!showOut)}
               title="Also show postings whose stated restrictions (no sponsorship, citizens only, clearance) rule you out; they're marked ✕">Show ruled-out</button>
           )}
           {hasFilters && (
-            <button type="button" className="chip-clear" onClick={() => { setQ(""); setCategory(defaults.category); setRemote(false); setRisky(defaults.risky); setUsOnly(true); setLevels([]); setMinScore(0.5); setShowOut(false); }}>
+            <button type="button" className="chip-clear" onClick={() => { setQ(""); setCategory(defaults.category); setRemote(false); setRisky(defaults.risky); setUsOnly(true); setLevels([]); setMinScore(0.5); setShowOut(false); setSavedOnly(false); }}>
               Clear all
             </button>
           )}
@@ -275,14 +293,18 @@ export default function Jobs() {
         ) : view === "cards" ? (
           <div className="job-grid">
             {jobs.map((j) => (
-              <JobCard key={j.id} j={j} tailor={tailor[j.id]} onApply={() => apply(j.id)}
+              <JobCard key={j.id} j={j} tailor={tailor[j.id]} onApply={() => apply(j.id)} onOpen={() => openPanel(j.id)}
                 onPass={() => pass(j.id)} onTailor={() => tailorJob(j.id)} profile={profile || undefined} />
             ))}
           </div>
         ) : (
-          <JobList jobs={jobs} onApply={apply} onPass={pass} />
+          <JobList jobs={jobs} onApply={apply} onPass={pass} onOpen={openPanel} />
         )}
       </section>
+
+      {openJob !== null && (
+        <JobPanel jobId={openJob} onClose={closePanel} onApply={apply} onChanged={() => { loadJobs().catch(() => {}); }} />
+      )}
 
       <ApplyRail apps={apps} submitMode={submitMode} autopilot={autopilot} />
     </div>
@@ -359,8 +381,8 @@ function ApplyButton({ j, onApply }: { j: Job; onApply: () => void }) {
   return <button className="btn primary" onClick={onApply}>Apply now</button>;
 }
 
-function JobCard({ j, tailor, onApply, onPass, onTailor, profile }: {
-  j: Job; tailor?: TailorState; onApply: () => void; onPass: () => void; onTailor: () => void; profile?: string;
+function JobCard({ j, tailor, onApply, onPass, onTailor, onOpen, profile }: {
+  j: Job; tailor?: TailorState; onApply: () => void; onPass: () => void; onTailor: () => void; onOpen: () => void; profile?: string;
 }) {
   const [network, setNetwork] = useState(false);
   return (
@@ -381,7 +403,8 @@ function JobCard({ j, tailor, onApply, onPass, onTailor, profile }: {
       </div>
 
       <h2 className="job-title" id={`job-${j.id}`}>
-        <a href={j.url} target="_blank" rel="noreferrer">{j.title}</a>
+        {/* Opens the details panel; a real link, so it can open in a new tab. */}
+        <a href={`/jobs?job=${j.id}`} onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); onOpen(); }}>{j.title}</a>
       </h2>
 
       <WorkAuth signals={j.signals} excludesYou={j.excludes_you} lca={j.lca} capExempt={j.cap_exempt} clearanceLab={j.clearance} />
@@ -398,6 +421,7 @@ function JobCard({ j, tailor, onApply, onPass, onTailor, profile }: {
         <button type="button" className="linkish" onClick={() => setNetwork(!network)} aria-expanded={network}>
           {network ? "Hide networking" : "Network"}
         </button>
+        <button type="button" className="linkish" onClick={onOpen}>Details</button>
         <a className="linkish" href={j.url} target="_blank" rel="noreferrer">Posting ↗</a>
       </div>
 
@@ -421,7 +445,7 @@ function JobCard({ j, tailor, onApply, onPass, onTailor, profile }: {
   );
 }
 
-function JobList({ jobs, onApply, onPass }: { jobs: Job[]; onApply: (id: number) => void; onPass: (id: number) => void }) {
+function JobList({ jobs, onApply, onPass, onOpen }: { jobs: Job[]; onApply: (id: number) => void; onPass: (id: number) => void; onOpen: (id: number) => void }) {
   return (
     <div className="card" style={{ padding: 0 }}>
       <table>
@@ -433,7 +457,7 @@ function JobList({ jobs, onApply, onPass }: { jobs: Job[]; onApply: (id: number)
             <tr key={j.id}>
               <td className="num"><span className="score">{Math.round(j.relevance * 100)}%</span></td>
               <td>
-                <a href={j.url} target="_blank" rel="noreferrer" style={{ fontWeight: 550 }}>{j.title}</a>
+                <a href={`/jobs?job=${j.id}`} onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); onOpen(j.id); }} style={{ fontWeight: 550 }}>{j.title}</a>
                 <div className="sub2">{j.tags.join(" · ")}</div>
               </td>
               <td>
